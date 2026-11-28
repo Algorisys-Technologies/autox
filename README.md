@@ -1,7 +1,29 @@
-# rpa
+# autox
 
-A generic desktop automation (RPA) robot for Windows apps, including legacy apps with windowless
-and owner-drawn controls (VB6, Delphi, MFC). It is developed on Ubuntu and tested in a Windows VM.
+Desktop automation (RPA) for Windows, built for legacy apps. autox drives any Windows program, including old
+VB6, Delphi and MFC apps whose controls are windowless or owner-drawn and invisible to ordinary automation tools.
+It is developed on Ubuntu and tested in a Windows VM. The command-line tool is `rpa`.
+
+**How it finds controls.** It tries the methods below in order, cheapest and most reliable first:
+
+1. UI Automation (UIA3, UIA2)
+2. MSAA (IAccessible)
+3. Java Access Bridge
+4. Win32 window handles
+5. A GDI hook that records the text an app paints, so windowless labels and painted grids become clickable elements
+6. OCR and image matching
+
+**What is included.**
+
+- `rpa`: a command-line robot. It runs JSON flows and can inspect windows, pick elements and record clicks and typing.
+- Studio: a local web UI for building flows, with a visual step editor, recorder, element picker and run log.
+- Orchestrator: a central server with a web console. It holds the flow library, job queue, schedules, an encrypted
+  password vault and run history. Robots connect out to it, so they need no open ports.
+- Step plugins for Excel and CSV, browsers (Edge and Chrome over the DevTools protocol) and image matching.
+
+**Status.** All of the code is written, and everything platform-neutral is tested on Linux. The Windows-side code
+has not run on Windows yet. See
+[Windows verification status](docs/PLAN.md#windows-verification-status-2026-11-28).
 
 See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases, [docs/FLOWS.md](docs/FLOWS.md) for writing flows,
 and [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for running robots from a central server.
