@@ -35,20 +35,45 @@ public sealed partial class Win32Desktop : IDesktop
     }
 
     /// <summary>
-    /// Restores and foregrounds the window. Windows only lets the foreground process change the
-    /// foreground window, so a synthetic Alt press first unlocks SetForegroundWindow.
+    /// Restores and foregrounds the window. Windows only lets the process that received the last input
+    /// change the foreground window, so: send a harmless input event, try SetForegroundWindow, and if
+    /// that is refused, briefly attach to the foreground thread's input queue and try again.
     /// </summary>
     public void Activate(nint windowHandle)
     {
         if (GetForegroundWindow() == windowHandle) return;
         if (IsIconic(windowHandle)) ShowWindow(windowHandle, SW_RESTORE);
-        Input.Key(Input.VK_MENU);
-        SetForegroundWindow(windowHandle);
 
-        var deadline = Environment.TickCount64 + 1000;
-        while (GetForegroundWindow() != windowHandle && Environment.TickCount64 < deadline) Thread.Sleep(25);
-        if (GetForegroundWindow() != windowHandle)
+        Input.Nudge();
+        if (!SetForegroundWindow(windowHandle) || !WaitForeground(windowHandle, 300))
+        {
+            var fgThread = GetWindowThreadProcessId(GetForegroundWindow(), out _);
+            var me = GetCurrentThreadId();
+            var attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+            try
+            {
+                BringWindowToTop(windowHandle);
+                SetForegroundWindow(windowHandle);
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(me, fgThread, false);
+            }
+        }
+
+        if (!WaitForeground(windowHandle, 1000))
             throw new InvalidOperationException($"Could not bring window 0x{windowHandle:X} to the foreground.");
+    }
+
+    private static bool WaitForeground(nint hwnd, int timeoutMs)
+    {
+        var deadline = Environment.TickCount64 + timeoutMs;
+        while (GetForegroundWindow() != hwnd)
+        {
+            if (Environment.TickCount64 >= deadline) return false;
+            Thread.Sleep(25);
+        }
+        return true;
     }
 
     public void Close(nint windowHandle) => PostMessage(windowHandle, WM_CLOSE, 0, 0);
@@ -85,6 +110,20 @@ public sealed partial class Win32Desktop : IDesktop
 
     [LibraryImport("user32.dll")]
     private static partial nint GetForegroundWindow();
+
+    [LibraryImport("user32.dll")]
+    private static partial uint GetWindowThreadProcessId(nint hwnd, out uint processId);
+
+    [LibraryImport("kernel32.dll")]
+    private static partial uint GetCurrentThreadId();
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachThreadInput(uint attach, uint attachTo, [MarshalAs(UnmanagedType.Bool)] bool doAttach);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool BringWindowToTop(nint hwnd);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

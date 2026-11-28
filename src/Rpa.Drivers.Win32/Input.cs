@@ -11,6 +11,7 @@ namespace Rpa.Drivers.Win32;
 public static partial class Input
 {
     private const uint INPUT_MOUSE = 0, INPUT_KEYBOARD = 1;
+    private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004;
     private const uint MOUSEEVENTF_RIGHTDOWN = 0x0008, MOUSEEVENTF_RIGHTUP = 0x0010;
     private const uint MOUSEEVENTF_MIDDLEDOWN = 0x0020, MOUSEEVENTF_MIDDLEUP = 0x0040;
@@ -64,6 +65,12 @@ public static partial class Input
             Thread.Sleep(EventDelay);
         }
     }
+
+    /// <summary>
+    /// A zero-distance mouse move. It counts as "the last input event" for SetForegroundWindow's rules,
+    /// without the side effects of a key press (a lone Alt opens the focused app's menu).
+    /// </summary>
+    public static void Nudge() => Send(Mouse(MOUSEEVENTF_MOVE));
 
     public static void Key(ushort vk) => Send(VirtualKey(vk, false), VirtualKey(vk, true));
 
