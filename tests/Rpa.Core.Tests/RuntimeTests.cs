@@ -199,6 +199,29 @@ public class FlowRunnerTests
         }
     }
 
+    private sealed class BrokenDriver : IAutomationDriver
+    {
+        public string Name => "broken";
+        public int Priority => 0;
+        public DriverFit Probe(nint windowHandle) => DriverFit.Partial;
+        public IUiElement? GetRoot(nint windowHandle) => throw new InvalidOperationException("injection blocked");
+    }
+
+    [Fact]
+    public async Task Not_found_explains_driver_errors_and_window_count()
+    {
+        _desktop.OnLaunch!("x");
+        var engine = new SelectorEngine(new DriverRegistry().Add(new BrokenDriver()), _desktop);
+        var sel = Selectors.Selector.FromJson("""{ "window": { "title": "RPA*" }, "paths": [{ "driver": "broken" }] }""");
+        var ex = await Assert.ThrowsAsync<ElementNotFoundException>(() => engine.FindAsync(sel, TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken));
+        Assert.Contains("1 matching window", ex.Message);
+        Assert.Contains("broken: injection blocked", ex.Message);
+
+        var none = Selectors.Selector.FromJson("""{ "window": { "title": "Nope*" }, "paths": [{ "driver": "broken" }] }""");
+        var ex2 = await Assert.ThrowsAsync<ElementNotFoundException>(() => engine.FindAsync(none, TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken));
+        Assert.Contains("no matching window", ex2.Message);
+    }
+
     [Fact]
     public async Task ContinueOnError_keeps_going()
     {
