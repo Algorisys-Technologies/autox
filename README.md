@@ -3,7 +3,7 @@
 A generic desktop automation (RPA) robot for Windows apps, including legacy apps with windowless
 and owner-drawn controls (VB6, Delphi, MFC). It is developed on Ubuntu and tested in a Windows VM.
 
-See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases.
+See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases, and [docs/FLOWS.md](docs/FLOWS.md) for writing flows.
 
 ## Layout
 

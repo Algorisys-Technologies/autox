@@ -1,0 +1,99 @@
+# Writing flows
+
+A flow is a JSON file with variables and a list of steps. `rpa run my.flow.json` runs it.
+Add `"$schema": "../schema/flow.schema.json"` (adjust the path) to get completion and validation in your editor.
+
+```json
+{
+  "$schema": "../schema/flow.schema.json",
+  "name": "fill-customer",
+  "variables": { "first": "Ada", "last": "Lovelace" },
+  "steps": [
+    { "type": "launch", "path": "C:\\Apps\\Legacy\\legacy.exe" },
+    { "type": "wait", "for": { "window": { "title": "Customer*" }, "paths": [{ "driver": "win32" }] } },
+    { "type": "typeText", "text": "${first}", "target": { "...": "a selector, see below" } },
+    { "type": "click", "target": { "...": "a selector" } }
+  ]
+}
+```
+
+## Steps
+
+| Step | Fields | What it does |
+|---|---|---|
+| `launch` | `path`, `arguments`, `workingDirectory` | Starts a program. A relative path resolves against the flow file's folder. |
+| `wait` | `for` (selector), `timeout` | Waits until the element exists. Without `for`, sleeps for `timeout`. |
+| `click` | `target`, `button` (`left`/`right`/`middle`), `double` | Clicks the element. |
+| `typeText` | `target`, `text`, `clearFirst` (default true) | Sets the element's text. |
+| `getText` | `target`, `into` | Reads the element's text into a variable. |
+| `if` | `condition`, `then`, `else` | Runs one of two step lists. |
+| `loop` | `over`, `as` (default `item`), `body` | Runs `body` for each item of a list variable (or a comma-separated string). |
+| `set` | `name`, `value` | Sets a variable. |
+| `log` | `message` | Writes a line to the run log. |
+| `assert` | `condition`, `message` | Fails the flow when the condition is false. |
+| `close` | `window` | Sends WM_CLOSE to every matching window. |
+
+Every step also takes `label` (shown in logs and results), `timeout` (`"00:00:10"`, the default for
+element lookups) and `continueOnError`.
+
+## Variables and conditions
+
+- `${name}` inside any text, selector value or path is replaced with the variable's value. `$${` writes a literal `${`.
+- `--var name=value` on the command line overrides a variable.
+- Conditions: `operand [op operand]`, joined with `&&` / `||`, negated with `!`.
+  Operands are `${var}`, `'text'`, `"text"`, numbers, `true` and `false`.
+  Operators: `== != > >= < <= contains startsWith matches` (`matches` takes a regex).
+  Numbers compare numerically when both sides parse, and `1,200.00` counts as a number.
+  A bare operand is true when it is non-empty, non-zero and not `false`.
+
+## Selectors
+
+A selector names the window, then gives one or more **paths**. Each path belongs to one driver, and
+the robot tries the paths in order until one finds the element:
+
+```json
+{
+  "window": { "process": "legacy.exe", "class": "ThunderRT6FormDC", "title": "Customer*" },
+  "paths": [
+    { "driver": "uia",     "steps": [{ "scope": "descendants", "match": { "id": "txtFirst" } }] },
+    { "driver": "win32",   "steps": [{ "match": { "class": "ThunderRT6TextBox", "ctrlId": "3" } }] },
+    { "driver": "gdihook", "steps": [{ "match": { "text": "First name:" } }] }
+  ]
+}
+```
+
+- **Match values** are exact and case-insensitive. `*` and `?` are wildcards, and `re:` starts a regular expression (`"re:^INV\\d+$"`).
+- **Properties:** `role`, `name`, `id` (automation id), `class`, `text`, plus driver extras:
+  `ctrlId` (win32, msaa), `defaultAction`, `state` (msaa), `framework` (uia), `raw` (gdihook).
+- **Step options:** `scope` is `children` (default) or `descendants`. `index` picks the n-th match (0-based).
+
+**Do not write selectors by hand.** Hover over an element and run `rpa pick`. It prints a selector
+with a verified path for every driver that can see the element. To see everything a driver sees in
+a window, run `rpa inspect --title "Customer*" --driver msaa`.
+
+## Choosing drivers
+
+| Driver | Use for | Notes |
+|---|---|---|
+| `uia` / `uia2` | Modern apps: WPF, WinForms, UWP, Qt, Electron | Uses Invoke and Value patterns, so it works even when the control is covered. `uia2` sometimes sees more in older WinForms/Win32 apps. |
+| `msaa` | MFC, ActiveX/OCX controls (VB6), Delphi | Default actions ("Press", "Check"), `accValue`. |
+| `win32` | Any control with its own window (`ThunderRT6TextBox`, `Edit`, `Button`) | Text through WM_SETTEXT, no focus needed. Stable `ctrlId`. |
+| `gdihook` | Text with **no window**: VB6 labels, painted buttons, owner-drawn grids | Injects a DLL into the app on first use. Actions are real mouse clicks and keystrokes. |
+
+Put the most precise driver first and keep a second path as a fallback. For a VB6 form, a good order
+is usually `msaa`, then `win32`, then `gdihook` for labels and painted controls.
+
+## Results
+
+Each run writes `runs/<flow>-<time>/result.json` (every step with status, duration and error) and a
+screenshot of the screen at the failing step. `--artifacts <dir>` changes the folder; `--no-artifacts`
+turns this off. The exit code is 0 when the flow passed and 1 when it failed.
+
+## Requirements at run time
+
+- **Unlocked, interactive desktop.** Real input and screenshots need a logged-in, unlocked session.
+  Over SSH, use `vm/guest/Invoke-Interactive.ps1` (see `vm/run.sh`).
+- **Same privilege level as the app.** Windows blocks input and injection from a normal process into
+  an elevated one (UIPI). Run the robot elevated to automate elevated apps.
+- **gdihook binaries.** `rpa-gdihook-{x86,x64}.dll` and `rpa-inject-{x86,x64}.exe` must be in
+  `..\native` next to `rpa.exe`, or in the folder that `RPA_NATIVE_DIR` names.
