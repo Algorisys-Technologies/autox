@@ -11,12 +11,14 @@ namespace Rpa.Core.Runtime;
 /// the screen is captured when a step fails.
 /// </summary>
 public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null, string? artifactsDirectory = null,
-    Action<StepRecord>? onStep = null)
+    Action<StepRecord>? onStep = null, IEnumerable<IStepHandler>? handlers = null, string? baseDirectory = null)
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     private readonly Action<string> _log = log ?? (_ => { });
     private List<StepRecord> _records = [];
+    private readonly List<IStepHandler> _handlers = handlers?.ToList() ?? [];
+    private readonly string _baseDirectory = baseDirectory ?? Environment.CurrentDirectory;
 
     public async Task<FlowResult> RunAsync(Flow flow, IReadOnlyDictionary<string, string>? inputs = null, CancellationToken ct = default)
     {
@@ -185,7 +187,13 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 break;
 
             default:
-                throw new NotSupportedException($"Step type {step.GetType().Name} is not supported.");
+                var handler = _handlers.FirstOrDefault(h => h.CanHandle(step))
+                    ?? throw new NotSupportedException($"Step type '{StepType(step)}' needs a handler that this robot does not have.");
+                await handler.ExecuteAsync(step, new StepContext
+                {
+                    Variables = vars, Desktop = desktop, Engine = engine, BaseDirectory = _baseDirectory, Timeout = timeout, Log = _log,
+                }, ct);
+                break;
         }
     }
 

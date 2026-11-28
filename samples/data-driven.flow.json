@@ -1,0 +1,23 @@
+{
+  "$schema": "../schema/flow.schema.json",
+  "name": "data-driven",
+  "variables": { "arch": "x86" },
+  "steps": [
+    { "type": "readTable", "label": "Customers to enter", "file": "customers.csv", "into": "customers" },
+    { "type": "launch", "path": "../fixtures/fixture-win32-${arch}.exe" },
+    { "type": "loop", "over": "customers", "as": "c", "body": [
+      { "type": "typeText", "text": "${c.First}", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+        "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "101" } }] }] } },
+      { "type": "typeText", "text": "${c.Last}", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+        "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "102" } }] }] } },
+      { "type": "click", "label": "Painted Save", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+        "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "Save" } }] }] } },
+      { "type": "getText", "into": "status", "timeout": "00:00:05", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+        "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "Status: saved ${c.First} ${c.Last}" } }] }] } },
+      { "type": "appendRow", "file": "../runs/data-driven-results.xlsx", "values": { "First": "${c.First}", "Last": "${c.Last}", "Status": "${status}" } }
+    ] },
+    { "type": "readTable", "file": "../runs/data-driven-results.xlsx", "into": "results" },
+    { "type": "assert", "condition": "${results.count} >= 3", "message": "Expected at least 3 result rows" },
+    { "type": "close", "window": { "title": "RPA Fixture - Win32 (${arch})" } }
+  ]
+}

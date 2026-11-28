@@ -78,6 +78,7 @@ foreach ($run in @(
         @{ Name = 'flow: gdihook on win32 fixture x86 (labels, painted button, grid, memory DC, glyphs)'; Args = @('run', (Join-Path $Root 'samples\gdihook-fixture.flow.json'), '--var', 'arch=x86') },
         @{ Name = 'flow: gdihook on win32 fixture x64'; Args = @('run', (Join-Path $Root 'samples\gdihook-fixture.flow.json'), '--var', 'arch=x64') },
         @{ Name = 'flow: gdihook on WinForms painted panel (DrawText)'; Args = @('run', (Join-Path $Root 'samples\gdihook-winforms.flow.json')) },
+        @{ Name = 'flow: data-driven (CSV in, Excel out, gdihook save per row)'; Args = @('run', (Join-Path $Root 'samples\data-driven.flow.json')) },
         @{ Name = 'flow: vision (OCR) on the WinForms painted panel'; Args = @('run', (Join-Path $Root 'samples\vision-winforms.flow.json')) },
         @{ Name = 'flow: winforms fixture (UIA Value + Invoke)'; Args = @('run', (Join-Path $Root 'samples\winforms-fixture.flow.json')) })) {
     $o = Rpa $run.Args

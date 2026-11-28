@@ -16,6 +16,9 @@ using var uia2 = new UiaDriver(UiaVersion.Uia2);
 var registry = new DriverRegistry()
     .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
 
+// Step types implemented outside Core.
+IStepHandler[] handlers = [new Rpa.Data.DataStepHandler()];
+
 var root = new RootCommand("rpa - desktop automation robot");
 
 // rpa drivers
@@ -145,6 +148,7 @@ studio.SetAction(async (pr, ct) =>
         Port = pr.GetValue(portOpt),
         StaticDirectory = staticDir,
         Registry = registry,
+        Handlers = handlers,
     });
     Console.WriteLine($"Studio: {server.Url}");
     if (staticDir is null) Console.WriteLine("(UI files not found: serving the API only. Build them with scripts/build.sh.)");
@@ -222,7 +226,8 @@ run.SetAction(async (pr, ct) =>
         : pr.GetValue(artifactsOpt) ?? Path.Combine(Environment.CurrentDirectory, "runs", $"{flow.Name}-{DateTime.Now:yyyyMMdd-HHmmss}");
 
     var desktop = new Win32Desktop { BaseDirectory = file.DirectoryName! };
-    var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop, Console.WriteLine, artifacts);
+    var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop, Console.WriteLine, artifacts,
+        handlers: handlers, baseDirectory: file.DirectoryName);
     Console.WriteLine($"Running '{flow.Name}'");
     var result = await runner.RunAsync(flow, inputs, ct);
     Console.WriteLine(result.Success ? $"PASSED in {result.Elapsed.TotalSeconds:0.0}s" : $"FAILED in {result.Elapsed.TotalSeconds:0.0}s: {result.Error}");

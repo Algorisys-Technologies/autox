@@ -6,6 +6,7 @@
   <Folder Name="/src/">
     <Project Path="src/Rpa.Cli/Rpa.Cli.csproj" />
     <Project Path="src/Rpa.Core/Rpa.Core.csproj" />
+    <Project Path="src/Rpa.Data/Rpa.Data.csproj" />
     <Project Path="src/Rpa.Drivers.GdiHook/Rpa.Drivers.GdiHook.csproj" />
     <Project Path="src/Rpa.Drivers.Msaa/Rpa.Drivers.Msaa.csproj" />
     <Project Path="src/Rpa.Drivers.Uia/Rpa.Drivers.Uia.csproj" />

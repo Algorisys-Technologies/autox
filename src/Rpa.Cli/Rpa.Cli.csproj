@@ -17,5 +17,6 @@
     <ProjectReference Include="..\Rpa.Drivers.GdiHook\Rpa.Drivers.GdiHook.csproj" />
     <ProjectReference Include="..\Rpa.Studio\Rpa.Studio.csproj" />
     <ProjectReference Include="..\Rpa.Drivers.Vision\Rpa.Drivers.Vision.csproj" />
+    <ProjectReference Include="..\Rpa.Data\Rpa.Data.csproj" />
   </ItemGroup>
 </Project>

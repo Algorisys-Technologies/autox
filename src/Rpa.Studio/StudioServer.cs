@@ -25,6 +25,7 @@ public sealed record StudioOptions
     /// <summary>Built UI (studio/dist). When null, only the API is served.</summary>
     public string? StaticDirectory { get; init; }
     public required DriverRegistry Registry { get; init; }
+    public IReadOnlyList<IStepHandler> Handlers { get; init; } = [];
 }
 
 /// <summary>
@@ -55,7 +56,7 @@ public sealed class StudioServer
         // No trailing separator: ResolveFlow appends exactly one ("C:\" or "flows\" would otherwise reject everything).
         _workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Workspace));
         Directory.CreateDirectory(_workspace);
-        _runs = new RunManager(options.Registry, Path.Combine(_workspace, "runs"));
+        _runs = new RunManager(options.Registry, options.Handlers, Path.Combine(_workspace, "runs"));
         Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
     }
 
@@ -327,7 +328,7 @@ public sealed class StudioServer
 }
 
 /// <summary>Runs flows one at a time and fans out their log and step events to any number of listeners.</summary>
-internal sealed class RunManager(DriverRegistry registry, string runsDirectory)
+internal sealed class RunManager(DriverRegistry registry, IReadOnlyList<IStepHandler> handlers, string runsDirectory)
 {
     private const int MaxRuns = 50;
     private readonly ConcurrentDictionary<string, StudioRun> _runs = new();
@@ -352,7 +353,7 @@ internal sealed class RunManager(DriverRegistry registry, string runsDirectory)
             foreach (var old in _runs.Values.Where(r => r.Done).OrderByDescending(r => r.Started).Skip(MaxRuns).ToList())
                 _runs.TryRemove(old.Id, out _);
             _active = run;
-            run.Start(registry, vars);
+            run.Start(registry, handlers, vars);
             return run;
         }
     }
@@ -378,7 +379,7 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
         try { _cts.Cancel(); } catch (ObjectDisposedException) { /* already finished */ }
     }
 
-    public void Start(DriverRegistry registry, Dictionary<string, string> vars)
+    public void Start(DriverRegistry registry, IReadOnlyList<IStepHandler> handlers, Dictionary<string, string> vars)
     {
         // A dedicated thread keeps the run off the web server's request threads. The runner awaits, so later
         // steps continue on thread-pool (MTA) threads; UIA and MSAA work from MTA.
@@ -390,7 +391,8 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
                 var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop,
                     log: line => Publish("log", line),
                     artifactsDirectory: artifactsDirectory,
-                    onStep: step => Publish("step", step with { Screenshot = step.Screenshot is null ? null : Path.GetFileName(step.Screenshot) }));
+                    onStep: step => Publish("step", step with { Screenshot = step.Screenshot is null ? null : Path.GetFileName(step.Screenshot) }),
+                    handlers: handlers, baseDirectory: Path.GetDirectoryName(flowPath));
                 _result = runner.RunAsync(flow, vars, _cts.Token).GetAwaiter().GetResult();
             }
             catch (OperationCanceledException)

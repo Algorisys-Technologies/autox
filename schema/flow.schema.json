@@ -583,6 +583,483 @@
             "required": [
               "keys"
             ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "readTable"
+              },
+              "file": {
+                "type": "string"
+              },
+              "sheet": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "into": {
+                "type": "string"
+              },
+              "hasHeader": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file",
+              "into"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "writeTable"
+              },
+              "file": {
+                "type": "string"
+              },
+              "sheet": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "from": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file",
+              "from"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "appendRow"
+              },
+              "file": {
+                "type": "string"
+              },
+              "sheet": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "values": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file",
+              "values"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "findImage"
+              },
+              "window": {
+                "type": "object",
+                "properties": {
+                  "process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "class": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "image": {
+                "type": "string"
+              },
+              "threshold": {
+                "type": [
+                  "string",
+                  "number"
+                ],
+                "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$"
+              },
+              "click": {
+                "type": "boolean"
+              },
+              "button": {
+                "type": "string"
+              },
+              "double": {
+                "type": "boolean"
+              },
+              "into": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "window",
+              "image"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserOpen"
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "browser": {
+                "type": "string"
+              },
+              "profile": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "headless": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserGoto"
+              },
+              "url": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "url"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserClick"
+              },
+              "css": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "css"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserType"
+              },
+              "text": {
+                "type": "string"
+              },
+              "clearFirst": {
+                "type": "boolean"
+              },
+              "css": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "text",
+              "css"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserGetText"
+              },
+              "into": {
+                "type": "string"
+              },
+              "attribute": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "css": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "into",
+              "css"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserWait"
+              },
+              "state": {
+                "type": "string"
+              },
+              "css": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "css"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserEval"
+              },
+              "script": {
+                "type": "string"
+              },
+              "into": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "script"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "browserClose"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
           }
         ]
       }

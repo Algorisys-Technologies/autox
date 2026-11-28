@@ -34,6 +34,14 @@ Add `"$schema": "../schema/flow.schema.json"` (adjust the path) to get completio
 | `close` | `window` | Sends WM_CLOSE to every matching window. |
 | `press` | `keys`, `window` | Presses keys in the foreground window: `"Enter"`, `"Ctrl+S"`, `"Tab Tab Enter"`. With `window`, activates it first. Modifiers: `Ctrl`, `Shift`, `Alt`, `Win`. |
 
+**Data steps** (no Office needed):
+
+| Step | Fields | What it does |
+|---|---|---|
+| `readTable` | `file` (.xlsx, .xlsm, .csv, .tsv), `sheet`, `into`, `hasHeader` | Reads rows into a list. Each row is an object keyed by the header. |
+| `writeTable` | `file`, `sheet`, `from` | Writes a list of rows, replacing the sheet or file. |
+| `appendRow` | `file`, `sheet`, `values` | Appends one row, creating the file and header if needed. New columns are added. |
+
 Every step also takes `label` (shown in logs and results), `timeout` (`"00:00:10"`, the default for
 element lookups) and `continueOnError`.
 
@@ -41,6 +49,8 @@ element lookups) and `continueOnError`.
 
 - `${name}` inside any text, selector value or path is replaced with the variable's value. `$${` writes a literal `${`.
 - `--var name=value` on the command line overrides a variable.
+- Dotted names reach into rows and objects: `${row.Name}`, `${row.First Name}`, `${rows.0.Name}`, `${rows.count}`.
+  Variables may be JSON objects and arrays in the flow's `variables`.
 - Conditions: `operand [op operand]`, joined with `&&` / `||`, negated with `!`.
   Operands are `${var}`, `'text'`, `"text"`, numbers, `true` and `false`.
   Operators: `== != > >= < <= contains startsWith matches` (`matches` takes a regex).

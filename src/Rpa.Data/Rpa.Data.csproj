@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Data steps: Excel (ClosedXML, no Office needed) and CSV. Platform-neutral, tested on Linux. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" />
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+  </ItemGroup>
+</Project>

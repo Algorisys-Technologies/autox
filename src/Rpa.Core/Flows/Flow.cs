@@ -51,6 +51,18 @@ public sealed record Flow
 [JsonDerivedType(typeof(AssertStep), "assert")]
 [JsonDerivedType(typeof(CloseStep), "close")]
 [JsonDerivedType(typeof(PressStep), "press")]
+[JsonDerivedType(typeof(ReadTableStep), "readTable")]
+[JsonDerivedType(typeof(WriteTableStep), "writeTable")]
+[JsonDerivedType(typeof(AppendRowStep), "appendRow")]
+[JsonDerivedType(typeof(FindImageStep), "findImage")]
+[JsonDerivedType(typeof(BrowserOpenStep), "browserOpen")]
+[JsonDerivedType(typeof(BrowserGotoStep), "browserGoto")]
+[JsonDerivedType(typeof(BrowserClickStep), "browserClick")]
+[JsonDerivedType(typeof(BrowserTypeStep), "browserType")]
+[JsonDerivedType(typeof(BrowserGetTextStep), "browserGetText")]
+[JsonDerivedType(typeof(BrowserWaitStep), "browserWait")]
+[JsonDerivedType(typeof(BrowserEvalStep), "browserEval")]
+[JsonDerivedType(typeof(BrowserCloseStep), "browserClose")]
 public abstract record FlowStep
 {
     /// <summary>Optional label shown in Studio and logs.</summary>
@@ -143,3 +155,111 @@ public sealed record PressStep : FlowStep
     public required string Keys { get; init; }
     public WindowMatch? Window { get; init; }
 }
+
+// ---------------------------------------------------------------- data files (Rpa.Data)
+
+/// <summary>
+/// Reads a table into a list of rows; each row is an object keyed by the header row
+/// (<c>${row.Name}</c> in a loop). .xlsx/.xlsm via ClosedXML (no Office needed), .csv and .tsv as text.
+/// </summary>
+public sealed record ReadTableStep : FlowStep
+{
+    public required string File { get; init; }
+    /// <summary>Worksheet name (Excel). Default: the first sheet.</summary>
+    public string? Sheet { get; init; }
+    public required string Into { get; init; }
+    /// <summary>False: columns are named A, B, C... and the first row is data.</summary>
+    public bool HasHeader { get; init; } = true;
+}
+
+/// <summary>Writes a list of rows (from <see cref="From"/>) to a file, replacing the sheet or file.</summary>
+public sealed record WriteTableStep : FlowStep
+{
+    public required string File { get; init; }
+    public string? Sheet { get; init; }
+    /// <summary>Variable holding a list of objects (e.g. from readTable, possibly modified).</summary>
+    public required string From { get; init; }
+}
+
+/// <summary>Appends one row; creates the file and header row if needed. Values are interpolated.</summary>
+public sealed record AppendRowStep : FlowStep
+{
+    public required string File { get; init; }
+    public string? Sheet { get; init; }
+    public required Dictionary<string, string> Values { get; init; }
+}
+
+// ---------------------------------------------------------------- images (Rpa.Drivers.Vision)
+
+/// <summary>
+/// Finds a reference image (PNG, cut from a screenshot) inside a window. Optionally clicks it.
+/// <see cref="Into"/> receives the match as an object: x, y, width, height, score; or null when not found
+/// and <see cref="Required"/> is false.
+/// </summary>
+public sealed record FindImageStep : FlowStep
+{
+    public required WindowMatch Window { get; init; }
+    public required string Image { get; init; }
+    /// <summary>Minimum similarity, 0..1 (normalized cross-correlation).</summary>
+    public double Threshold { get; init; } = 0.9;
+    public bool Click { get; init; }
+    public string Button { get; init; } = "left";
+    public bool Double { get; init; }
+    public string? Into { get; init; }
+    /// <summary>When true (default) the step fails if the image is not found within the timeout.</summary>
+    public bool Required { get; init; } = true;
+}
+
+// ---------------------------------------------------------------- browser (Rpa.Browser, Chrome DevTools Protocol)
+
+/// <summary>Starts (or attaches to) Edge or Chrome with a debugging port and opens a page.</summary>
+public sealed record BrowserOpenStep : FlowStep
+{
+    public string? Url { get; init; }
+    /// <summary>edge (default) or chrome, or a path to a Chromium-based browser.</summary>
+    public string Browser { get; init; } = "edge";
+    /// <summary>Profile folder. Default: a dedicated profile under the robot's data folder (not your daily profile).</summary>
+    public string? Profile { get; init; }
+    public bool Headless { get; init; }
+}
+
+public sealed record BrowserGotoStep : FlowStep
+{
+    public required string Url { get; init; }
+}
+
+/// <summary>CSS selector of the element to act on. The browser steps wait up to the step timeout for it.</summary>
+public abstract record BrowserTargetStep : FlowStep
+{
+    public required string Css { get; init; }
+}
+
+public sealed record BrowserClickStep : BrowserTargetStep;
+
+public sealed record BrowserTypeStep : BrowserTargetStep
+{
+    public required string Text { get; init; }
+    public bool ClearFirst { get; init; } = true;
+}
+
+public sealed record BrowserGetTextStep : BrowserTargetStep
+{
+    public required string Into { get; init; }
+    /// <summary>Read this attribute or property instead of the text, e.g. value, href.</summary>
+    public string? Attribute { get; init; }
+}
+
+public sealed record BrowserWaitStep : BrowserTargetStep
+{
+    /// <summary>visible (default), present, or gone.</summary>
+    public string State { get; init; } = "visible";
+}
+
+/// <summary>Runs JavaScript in the page; the result (JSON-compatible) goes into <see cref="Into"/>.</summary>
+public sealed record BrowserEvalStep : FlowStep
+{
+    public required string Script { get; init; }
+    public string? Into { get; init; }
+}
+
+public sealed record BrowserCloseStep : FlowStep;
