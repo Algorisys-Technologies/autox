@@ -2,7 +2,7 @@
 # Build everything on Linux and stage a Windows-ready drop in out/:
 #   out/rpa/         rpa.exe (win-x64). Framework-dependent by default: the VM needs the .NET 10 Desktop Runtime,
 #                    which guest-setup.ps1 installs. --self-contained bundles the runtime (about 150 MB more).
-#   out/native/      rpa-gdihook-x86.dll, rpa-gdihook-x64.dll
+#   out/native/      rpa-gdihook-{x86,x64}.dll, rpa-inject-{x86,x64}.exe
 #   out/fixtures/    fixture-win32-x86.exe, fixture-win32-x64.exe, fixture-winforms.exe
 #   out/vm/          guest-side PowerShell scripts
 #   out/samples/     sample flows
@@ -23,6 +23,10 @@ dotnet build Rpa.slnx -c Release -warnaserror:false --nologo -v quiet
 if [[ $SKIP_TESTS == 0 ]]; then
   echo "== core tests (run on Linux)"
   dotnet test --project tests/Rpa.Core.Tests -c Release --no-build
+  echo "== native text-map tests (host g++)"
+  mkdir -p build/host
+  g++ -std=c++20 -Wall -Wextra -O1 -o build/host/textmap_test tests/native/textmap_test.cpp
+  build/host/textmap_test
 fi
 
 echo "== publish rpa.exe (win-x64, self-contained=$SC)"
@@ -39,7 +43,7 @@ if [[ $SKIP_NATIVE == 0 ]]; then
     echo "== native $arch (mingw-w64)"
     cmake -S native -B build/native-$arch -DCMAKE_TOOLCHAIN_FILE="$ROOT/native/cmake/mingw-$arch.cmake" -DCMAKE_BUILD_TYPE=Release >/dev/null
     cmake --build build/native-$arch -j
-    cp build/native-$arch/gdihook/rpa-gdihook-$arch.dll out/native/
+    cp build/native-$arch/gdihook/rpa-gdihook-$arch.dll build/native-$arch/inject/rpa-inject-$arch.exe out/native/
     cp build/native-$arch/fixtures/win32-form/fixture-win32-$arch.exe out/fixtures/
   done
 fi

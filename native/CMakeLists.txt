@@ -15,4 +15,5 @@ FetchContent_Declare(minhook
 FetchContent_MakeAvailable(minhook)
 
 add_subdirectory(gdihook)
+add_subdirectory(inject)
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/win32-form ${CMAKE_CURRENT_BINARY_DIR}/fixtures/win32-form)

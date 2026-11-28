@@ -3,7 +3,8 @@
 // It deliberately mixes:
 //   * windowed controls (EDIT, BUTTON): visible to the win32/uia drivers
 //   * windowless "controls" painted in WM_PAINT with ExtTextOutW: labels, a fake
-//     "Save" button and a small grid. They have no HWND, like VB6 Label/Image/Shape
+//     "Save" button and a small grid, glyph-index text, and a double-buffered
+//     (memory DC + BitBlt) total. They have no HWND, like VB6 Label/Image/Shape
 //     and owner-drawn grids. Only the GDI hook driver (or OCR) can see them.
 //
 // Clicking the painted "Save" button updates the painted status line.
@@ -52,6 +53,33 @@ static void Paint(HWND hwnd) {
             RECT rc = {16 + c * 100, 130 + r * 22, 16 + (c + 1) * 100, 130 + (r + 1) * 22};
             DrawCell(dc, rc, kGrid[r][c], RGB(255, 255, 255));
         }
+
+    // Glyph-index text: how Uniscribe-based paths draw. The hook must map glyph ids back to characters.
+    {
+        const wchar_t *gt = L"Glyph text: OK";
+        WORD glyphs[32];
+        int n = (int)wcslen(gt);
+        if (GetGlyphIndicesW(dc, gt, n, glyphs, 0) != GDI_ERROR)
+            ExtTextOutW(dc, 240, 135, ETO_GLYPH_INDEX, NULL, (LPCWSTR)glyphs, (UINT)n, NULL);
+    }
+
+    // Double buffering: text drawn into a memory DC, then copied to the window with BitBlt.
+    {
+        HDC mem = CreateCompatibleDC(dc);
+        HBITMAP bmp = CreateCompatibleBitmap(dc, 260, 24);
+        HGDIOBJ oldBmp = SelectObject(mem, bmp);
+        HGDIOBJ oldMemFont = SelectObject(mem, g_font);
+        RECT all = {0, 0, 260, 24};
+        FillRect(mem, &all, (HBRUSH)GetStockObject(WHITE_BRUSH));
+        SetBkMode(mem, TRANSPARENT);
+        const wchar_t *bt = L"Buffered total: 505.75";
+        ExtTextOutW(mem, 4, 3, 0, NULL, bt, (UINT)wcslen(bt), NULL);
+        BitBlt(dc, 240, 160, 260, 24, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, oldMemFont);
+        SelectObject(mem, oldBmp);
+        DeleteObject(bmp);
+        DeleteDC(mem);
+    }
 
     SetBkMode(dc, TRANSPARENT);
     TextOutW(dc, 16, 210, g_status, (int)wcslen(g_status));   // TextOut path, also hooked
