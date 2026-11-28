@@ -78,6 +78,15 @@ public static class Win32Window
         return ClientToScreen(hwnd, ref p) ? (p.X, p.Y) : (0, 0);
     }
 
+    public static (int X, int Y) CursorPosition() => GetCursorPos(out var p) ? (p.X, p.Y) : (0, 0);
+
+    /// <summary>Top-level window under a screen point.</summary>
+    public static nint RootWindowAt(int x, int y)
+    {
+        var h = WindowFromPoint(new POINT { X = x, Y = y });
+        return h == 0 ? 0 : GetAncestor(h, GA_ROOT);
+    }
+
     public static bool IsDescendant(nint ancestor, nint hwnd) => ancestor == hwnd || IsChild(ancestor, hwnd);
 
     /// <summary>Asks the window and its children to repaint everything (frame included), now.</summary>

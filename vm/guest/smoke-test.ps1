@@ -54,6 +54,13 @@ try {
     Write-Host $gdi
     Check 'gdihook sees the windowless label and painted Save' { $gdi -match 'text "First name:"' -and $gdi -match 'text "Save"' }
 
+    $pickEdit = Rpa @('pick', '--title', 'RPA Fixture - Win32 (x86)', '--client', '150,59')
+    Write-Host $pickEdit
+    Check 'pick builds a verified win32 selector for the last-name edit' { $pickEdit -match '"ctrlId": "102"' }
+    $pickSave = Rpa @('pick', '--title', 'RPA Fixture - Win32 (x86)', '--client', '40,100')
+    Write-Host $pickSave
+    Check 'pick falls back to gdihook for the painted Save' { $pickSave -match '"driver": "gdihook"' -and $pickSave -match '"(name|text)": "Save"' }
+
     $flow = Rpa @('validate', (Join-Path $Root 'samples\fill-customer.flow.json'))
     Check 'sample flow parses' { $flow -match 'steps parsed' }
 }

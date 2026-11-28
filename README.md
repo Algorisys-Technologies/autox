@@ -46,6 +46,8 @@ rpa drivers
 rpa windows [--all]                                  # HWND, PID, x86/x64, process, class, title
 rpa inspect --title "RPA Fixture*" [--driver uia|uia2|msaa|win32|gdihook] [--depth 6] [--json]
 rpa hook --title "RPA Fixture*"                      # inject the GDI hook, show its stats
+rpa pick [--delay 5] [--gdihook]                     # hover an element; prints a selector (verified path per driver)
+rpa pick --title "RPA Fixture*" --client 150,59      # same, scripted: a point in the window's client area
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
 ```
