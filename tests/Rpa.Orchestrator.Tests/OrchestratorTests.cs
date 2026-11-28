@@ -230,6 +230,101 @@ public sealed class OrchestratorTests : IAsyncLifetime
         Assert.Equal("failed", (await Job(id)).GetProperty("status").GetString());
     }
 
+    private async Task<JsonElement> PostLog(string token, string id, object body)
+    {
+        using var c = _factory.CreateClient();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var r = await c.PostAsJsonAsync($"/api/agent/jobs/{id}/log", body, Ct);
+        Assert.True(r.IsSuccessStatusCode, await r.Content.ReadAsStringAsync(Ct));
+        return await r.Content.ReadFromJsonAsync<JsonElement>(Ct);
+    }
+
+    [Fact]
+    public async Task Long_job_that_keeps_logging_is_not_failed_and_learns_when_it_was()
+    {
+        await PutFlow("f", """{ "name": "f", "steps": [ { "type": "log", "message": "x" } ] }""");
+        var (_, token) = await NewRobot("bot1");
+        var id = await Enqueue("f");
+        Assert.Equal(id, (await Agent(token).NextAsync(Ct))!.Id);
+        var store = _factory.Services.GetRequiredService<Store>();
+
+        for (var i = 0; i < 10; i++)   // 10 minutes of work, logging every minute
+        {
+            _clock.Now = _clock.Now.AddMinutes(1);
+            Assert.False((await PostLog(token, id, new { lines = new[] { $"minute {i}" } })).GetProperty("cancel").GetBoolean());
+            Assert.Equal(0, store.FailLostJobs(_clock.Now - BackgroundLoop.RobotTimeout, _clock.Now));
+        }
+        Assert.Equal("running", (await Job(id)).GetProperty("status").GetString());
+
+        _clock.Now = _clock.Now.AddMinutes(5);   // now it goes silent
+        Assert.Equal(1, store.FailLostJobs(_clock.Now - BackgroundLoop.RobotTimeout, _clock.Now));
+        // The robot is told to stop at its next log call; a body without lines is accepted.
+        Assert.True((await PostLog(token, id, new { })).GetProperty("cancel").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Removing_a_robot_fails_its_running_jobs()
+    {
+        await PutFlow("f", """{ "name": "f", "steps": [ { "type": "log", "message": "x" } ] }""");
+        var (robotId, token) = await NewRobot("bot1");
+        var id = await Enqueue("f");
+        await Agent(token).NextAsync(Ct);
+        (await _admin.DeleteAsync($"/api/robots/{robotId}", Ct)).EnsureSuccessStatusCode();
+        var job = await Job(id);
+        Assert.Equal("failed", job.GetProperty("status").GetString());
+        Assert.Contains("removed", job.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task Secret_and_robot_names_are_case_insensitive()
+    {
+        await PutFlow("pay", """{ "name": "pay", "steps": [ { "type": "log", "message": "${secrets.ERPUSER}" } ] }""");
+        (await _admin.PutAsJsonAsync("/api/secrets/erpUser", new { value = "v1" }, Ct)).EnsureSuccessStatusCode();
+        (await _admin.PutAsJsonAsync("/api/secrets/ERPuser", new { value = "v2" }, Ct)).EnsureSuccessStatusCode();   // replaces, no duplicate
+        Assert.Single(await _admin.GetFromJsonAsync<JsonElement[]>("/api/secrets", Ct) ?? []);
+
+        var (_, token) = await NewRobot("bot1");
+        await Enqueue("pay", robot: "BOT1");
+        var job = await Agent(token).NextAsync(Ct);
+        Assert.NotNull(job);
+        Assert.Equal("v2", job.Secrets["ERPUSER"]);   // keyed as the flow spells it; rpa agent makes the variable case-insensitive
+    }
+
+    [Fact]
+    public async Task Secrets_are_redacted_from_log_result_and_text_artifacts()
+    {
+        await PutFlow("pay", FlowWithSecret);
+        (await _admin.PutAsJsonAsync("/api/secrets/erpUser", new { value = "Sup3r\"secret" }, Ct)).EnsureSuccessStatusCode();
+        var (_, token) = await NewRobot("bot1");
+        var id = await Enqueue("pay");
+        var loop = new AgentLoop(Agent(token), async (job, dir, log, ct) =>
+        {
+            var pw = job.Secrets["erpUser"];
+            log($"typing {pw} into the field");
+            var file = Path.Combine(dir, "result.json");
+            await File.WriteAllTextAsync(file, JsonSerializer.Serialize(new { variables = new { copy = pw } }), ct);
+            return new AgentRunResult(false, $"login failed for {pw}", JsonSerializer.SerializeToElement(new { copy = pw }), [file]);
+        }, _data);
+        Assert.True(await loop.RunOnceAsync(Ct));
+
+        var raw = (await _admin.GetStringAsync($"/api/jobs/{id}", Ct)) + await _admin.GetStringAsync($"/api/jobs/{id}/artifacts/result.json", Ct);
+        Assert.DoesNotContain("Sup3r", raw);
+        Assert.Contains("***", raw);
+    }
+
+    [Fact]
+    public async Task Artifacts_are_refused_after_the_job_finished()
+    {
+        await PutFlow("f", """{ "name": "f", "steps": [ { "type": "log", "message": "x" } ] }""");
+        var (_, token) = await NewRobot("bot1");
+        var id = await Enqueue("f");
+        await new AgentLoop(Agent(token), (_, _, _, _) => Task.FromResult(new AgentRunResult(true, null, null, [])), _data).RunOnceAsync(Ct);
+        using var c = _factory.CreateClient();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        var r = await c.PostAsync($"/api/agent/jobs/{id}/artifacts/late.png", new ByteArrayContent([1]), Ct);
+        Assert.Equal(HttpStatusCode.NotFound, r.StatusCode);
+    }
+
     [Fact]
     public async Task Invalid_flows_and_names_are_rejected()
     {

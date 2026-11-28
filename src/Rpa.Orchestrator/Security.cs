@@ -35,8 +35,10 @@ public sealed class Vault
         var path = Path.Combine(dataDir, "master.key");
         if (!File.Exists(path))
         {
-            File.WriteAllBytes(path, RandomNumberGenerator.GetBytes(32));
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            // Created owner-only from the start (no window with default permissions).
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var f = new FileStream(path, options)) f.Write(RandomNumberGenerator.GetBytes(32));
         }
         return new Vault(File.ReadAllBytes(path));
     }

@@ -29,18 +29,22 @@ public sealed class Store
         Exec(c, """
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS robots (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, token_hash TEXT NOT NULL UNIQUE,
+            CREATE TABLE IF NOT EXISTS robots (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, token_hash TEXT NOT NULL UNIQUE,
               created TEXT NOT NULL, last_seen TEXT, machine TEXT, version TEXT);
             CREATE TABLE IF NOT EXISTS flows (name TEXT PRIMARY KEY, version INTEGER NOT NULL, content TEXT NOT NULL, updated TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, flow TEXT NOT NULL, flow_version INTEGER NOT NULL, vars TEXT NOT NULL,
               status TEXT NOT NULL, robot TEXT, robot_id TEXT, priority INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL, started TEXT,
-              finished TEXT, error TEXT, result TEXT, schedule_id TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0, log TEXT NOT NULL DEFAULT '');
+              finished TEXT, error TEXT, result TEXT, schedule_id TEXT, cancel_requested INTEGER NOT NULL DEFAULT 0, log TEXT NOT NULL DEFAULT '',
+              last_activity TEXT);
             CREATE INDEX IF NOT EXISTS jobs_status ON jobs (status, priority DESC, created);
             CREATE TABLE IF NOT EXISTS artifacts (job_id TEXT NOT NULL, name TEXT NOT NULL, content BLOB NOT NULL, PRIMARY KEY (job_id, name));
             CREATE TABLE IF NOT EXISTS schedules (id TEXT PRIMARY KEY, flow TEXT NOT NULL, cron TEXT NOT NULL, time_zone TEXT NOT NULL,
               vars TEXT NOT NULL, robot TEXT, enabled INTEGER NOT NULL, next_run TEXT, last_run TEXT);
-            CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY, blob BLOB NOT NULL, updated TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS secrets (name TEXT PRIMARY KEY COLLATE NOCASE, blob BLOB NOT NULL, updated TEXT NOT NULL);
             """);
+        // Databases created before last_activity existed.
+        using (var cmd = Cmd(c, "SELECT COUNT(*) FROM pragma_table_info('jobs') WHERE name = 'last_activity'", []))
+            if (Convert.ToInt64(cmd.ExecuteScalar()) == 0) Exec(c, "ALTER TABLE jobs ADD COLUMN last_activity TEXT;");
     }
 
     private SqliteConnection Open()
@@ -112,7 +116,13 @@ public sealed class Store
     public RobotRow? RobotByTokenHash(string hash) =>
         Query("SELECT id, name, created, last_seen, machine, version FROM robots WHERE token_hash = $h", MapRobot, ("$h", hash)).FirstOrDefault();
 
-    public bool DeleteRobot(string id) => Execute("DELETE FROM robots WHERE id = $id", ("$id", id)) > 0;
+    /// <summary>Removes the robot; its running jobs fail (they would otherwise stay "running" forever).</summary>
+    public bool DeleteRobot(string id, DateTimeOffset now)
+    {
+        Execute($"UPDATE jobs SET status = '{JobStatus.Failed}', error = 'The robot was removed.', finished = $t WHERE robot_id = $id AND status = '{JobStatus.Running}'",
+            ("$t", now), ("$id", id));
+        return Execute("DELETE FROM robots WHERE id = $id", ("$id", id)) > 0;
+    }
 
     public void Heartbeat(string robotId, DateTimeOffset now, string? machine, string? version) =>
         Execute("UPDATE robots SET last_seen = $t, machine = COALESCE($m, machine), version = COALESCE($v, version) WHERE id = $id",
@@ -165,15 +175,24 @@ public sealed class Store
     /// <summary>Atomically takes the next queued job this robot may run (unassigned, or assigned to its name).</summary>
     public JobRow? Claim(RobotRow robot, DateTimeOffset now) =>
         Query($"""
-            UPDATE jobs SET status = '{JobStatus.Running}', robot_id = $rid, robot = COALESCE(robot, $rn), started = $t
-            WHERE id = (SELECT id FROM jobs WHERE status = '{JobStatus.Queued}' AND cancel_requested = 0 AND (robot IS NULL OR robot = $rn)
+            UPDATE jobs SET status = '{JobStatus.Running}', robot_id = $rid, robot = COALESCE(robot, $rn), started = $t, last_activity = $t
+            WHERE id = (SELECT id FROM jobs WHERE status = '{JobStatus.Queued}' AND cancel_requested = 0 AND (robot IS NULL OR robot = $rn COLLATE NOCASE)
                         ORDER BY priority DESC, created LIMIT 1)
             RETURNING {JobColumns}
             """, MapJob, ("$rid", robot.Id), ("$rn", robot.Name), ("$t", now)).FirstOrDefault();
 
-    public void AppendLog(string jobId, string robotId, string text) =>
-        Execute($"UPDATE jobs SET log = substr(log || $l, -200000) WHERE id = $id AND robot_id = $r AND status = '{JobStatus.Running}'",
-            ("$l", text), ("$id", jobId), ("$r", robotId));
+    /// <summary>Appends to the log of a running job owned by this robot and records activity. False when the job is not running there.</summary>
+    public bool AppendLog(string jobId, string robotId, string text, DateTimeOffset now) =>
+        Execute($"UPDATE jobs SET log = substr(log || $l, -200000), last_activity = $t WHERE id = $id AND robot_id = $r AND status = '{JobStatus.Running}'",
+            ("$l", text), ("$t", now), ("$id", jobId), ("$r", robotId)) > 0;
+
+    public void Touch(string jobId, DateTimeOffset now) =>
+        Execute("UPDATE jobs SET last_activity = $t WHERE id = $id", ("$t", now), ("$id", jobId));
+
+    /// <summary>A job that went back to the queue (e.g. the claim response could not be prepared).</summary>
+    public void Requeue(string jobId) =>
+        Execute($"UPDATE jobs SET status = '{JobStatus.Queued}', robot_id = NULL, started = NULL, last_activity = NULL WHERE id = $id AND status = '{JobStatus.Running}'",
+            ("$id", jobId));
 
     public bool Finish(string jobId, string robotId, string status, string? error, string? result, DateTimeOffset now) =>
         Execute($"UPDATE jobs SET status = $s, error = $e, result = $res, finished = $t WHERE id = $id AND robot_id = $r AND status = '{JobStatus.Running}'",
@@ -188,12 +207,19 @@ public sealed class Store
             WHERE id = $id AND status IN ('{JobStatus.Queued}', '{JobStatus.Running}')
             """, ("$id", jobId), ("$t", now)) > 0;
 
-    /// <summary>Running jobs whose robot stopped sending heartbeats are failed, so they do not hang forever.</summary>
-    public int FailLostJobs(DateTimeOffset seenBefore, DateTimeOffset now) =>
+    /// <summary>
+    /// Running jobs with no activity (log, artifact) since <paramref name="idleBefore"/>, or whose robot no longer exists,
+    /// are failed. Activity is per job: a robot that keeps polling but dropped a job does not keep the job alive.
+    /// </summary>
+    public int FailLostJobs(DateTimeOffset idleBefore, DateTimeOffset now) =>
         Execute($"""
-            UPDATE jobs SET status = '{JobStatus.Failed}', error = 'The robot stopped responding.', finished = $t
-            WHERE status = '{JobStatus.Running}' AND robot_id IN (SELECT id FROM robots WHERE last_seen IS NULL OR last_seen < $before)
-            """, ("$t", now), ("$before", seenBefore));
+            UPDATE jobs SET status = '{JobStatus.Failed}', error = 'The robot stopped reporting on this job.', finished = $t
+            WHERE status = '{JobStatus.Running}'
+              AND (COALESCE(last_activity, started) < $before OR robot_id IS NULL OR robot_id NOT IN (SELECT id FROM robots))
+            """, ("$t", now), ("$before", idleBefore));
+
+    public int ArtifactCount(string jobId) =>
+        Query("SELECT COUNT(*) FROM artifacts WHERE job_id = $j", r => r.GetInt32(0), ("$j", jobId)).First();
 
     public void SaveArtifact(string jobId, string name, byte[] content) =>
         Execute("INSERT INTO artifacts (job_id, name, content) VALUES ($j, $n, $c) ON CONFLICT(job_id, name) DO UPDATE SET content = $c",
@@ -233,11 +259,17 @@ public sealed class Store
 
     // ---------------------------------------------------------------- secrets
 
-    public void SaveSecret(string name, byte[] blob, DateTimeOffset now) =>
-        Execute("INSERT INTO secrets (name, blob, updated) VALUES ($n, $b, $t) ON CONFLICT(name) DO UPDATE SET blob = $b, updated = $t",
-            ("$n", name), ("$b", blob), ("$t", now));
+    /// <summary>Names are case-insensitive (also in databases created before the column was NOCASE).</summary>
+    public void SaveSecret(string name, byte[] blob, DateTimeOffset now)
+    {
+        Execute("DELETE FROM secrets WHERE name = $n COLLATE NOCASE", ("$n", name));
+        Execute("INSERT INTO secrets (name, blob, updated) VALUES ($n, $b, $t)", ("$n", name), ("$b", blob), ("$t", now));
+    }
 
-    public byte[]? Secret(string name) => Query("SELECT blob FROM secrets WHERE name = $n", r => (byte[])r.GetValue(0), ("$n", name)).FirstOrDefault();
+    /// <summary>The stored name (its original case) and blob.</summary>
+    public (string Name, byte[] Blob)? Secret(string name) =>
+        Query("SELECT name, blob FROM secrets WHERE name = $n COLLATE NOCASE", r => (r.GetString(0), (byte[])r.GetValue(1)), ("$n", name))
+            .Select(x => ((string, byte[])?)x).FirstOrDefault();
     public List<(string Name, DateTimeOffset Updated)> SecretNames() => Query("SELECT name, updated FROM secrets ORDER BY name", r => (r.GetString(0), Date(r, 1)!.Value));
-    public bool DeleteSecret(string name) => Execute("DELETE FROM secrets WHERE name = $n", ("$n", name)) > 0;
+    public bool DeleteSecret(string name) => Execute("DELETE FROM secrets WHERE name = $n COLLATE NOCASE", ("$n", name)) > 0;
 }

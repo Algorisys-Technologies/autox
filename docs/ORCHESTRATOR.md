@@ -42,8 +42,10 @@ screenshots.
 ## Flows, jobs and schedules
 
 - **Flows:** upload `*.flow.json` files. Saving the same name again creates a new version.
-- **Jobs:** queue a flow with variables (JSON), optionally for a named robot. Jobs run in priority order,
-  then oldest first. If a robot stops sending heartbeats for 2 minutes, its running job is failed.
+- **Jobs:** queue a flow with variables (JSON), optionally for a named robot (names are case-insensitive).
+  Jobs run in priority order, then oldest first.
+- **Running jobs report activity:** the robot posts its log every 2 seconds. A running job with no activity for
+  2 minutes is failed, and so is a running job whose robot is removed. The robot learns at its next log call and stops.
 - **Schedules:** cron (5 fields, or 6 with seconds) in a time zone, with variables and an optional robot.
   After downtime a schedule runs once, not once for every missed time.
 
@@ -59,7 +61,9 @@ Set secrets in **Secrets**. Flows use `${secrets.name}`:
 - The admin API never returns a value.
 - A robot receives only the secrets its flow references, and only when it claims the job.
 - If a referenced secret is missing, the job fails before it runs.
-- `result.json` leaves out the `secrets` variable. Avoid `log` steps that print secrets.
+- The robot replaces secret values (3 characters or longer) with `***` in log lines, errors, the result and text
+  artifacts before sending them. Screenshots cannot be redacted, so avoid steps that show a secret on screen.
+- Secret names are case-insensitive.
 
 ## API
 

@@ -122,7 +122,7 @@ namespace Rpa.Orchestrator
                 var robot = s.AddRobot(body.Name, Tokens.Hash(token), clock.GetUtcNow());
                 return Results.Ok(new { robot.Id, robot.Name, token });   // the only time the token is returned
             });
-            api.MapDelete("/robots/{id}", (string id, Store s) => s.DeleteRobot(id) ? Results.NoContent() : Results.NotFound());
+            api.MapDelete("/robots/{id}", (string id, Store s, TimeProvider clock) => s.DeleteRobot(id, clock.GetUtcNow()) ? Results.NoContent() : Results.NotFound());
 
             // jobs
             api.MapPost("/jobs", (NewJob body, Store s, TimeProvider clock) =>
@@ -163,7 +163,7 @@ namespace Rpa.Orchestrator
             api.MapPut("/secrets/{name}", (string name, SecretValue body, Store s, Vault v, TimeProvider clock) =>
             {
                 if (!ValidName(name)) return Results.BadRequest(new { error = "Secret names use letters, digits, '.', '_' and '-'." });
-                s.SaveSecret(name, v.Encrypt(body.Value, name), clock.GetUtcNow());
+                s.SaveSecret(name, v.Encrypt(body.Value ?? "", name), clock.GetUtcNow());
                 return Results.NoContent();
             });
             api.MapDelete("/secrets/{name}", (string name, Store s) => s.DeleteSecret(name) ? Results.NoContent() : Results.NotFound());
@@ -184,6 +184,37 @@ namespace Rpa.Orchestrator
         [GeneratedRegex(@"\$\{secrets\.([A-Za-z0-9][A-Za-z0-9_.\-]*)\}")]
         private static partial Regex SecretRef();
 
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, CancellationTokenSource> ActivePolls = new();
+
+        /// <summary>The claimed job as the robot receives it, or null when it was failed instead (missing flow or secrets).</summary>
+        private static AgentJob? Prepare(JobRow job, RobotRow robot, Store s, Vault v, TimeProvider clock)
+        {
+            var flow = s.Flow(job.Flow);
+            if (flow is null)
+            {
+                s.Finish(job.Id, robot.Id, JobStatus.Failed, $"Flow '{job.Flow}' was deleted.", null, clock.GetUtcNow());
+                return null;
+            }
+            // Send only the secrets this flow references, decrypted, as the "secrets" object variable.
+            var secrets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var missing = new List<string>();
+            foreach (var name in SecretRef().Matches(flow.Content).Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                if (s.Secret(name) is { } stored) secrets[name] = v.Decrypt(stored.Blob, stored.Name);
+                else missing.Add(name);
+            }
+            if (missing.Count > 0)
+            {
+                s.Finish(job.Id, robot.Id, JobStatus.Failed, $"Missing secrets: {string.Join(", ", missing)}", null, clock.GetUtcNow());
+                return null;
+            }
+            // The robot runs the latest content, so report that version.
+            return new AgentJob(job.Id, job.Flow, flow.Version, flow.Content, JsonSerializer.Deserialize<Dictionary<string, string>>(job.Vars) ?? [], secrets);
+        }
+
+        private const int MaxArtifactsPerJob = 50;
+        private const long MaxArtifactBytes = 20 * 1024 * 1024;
+
         private static void MapAgent(RouteGroupBuilder agent)
         {
             agent.MapPost("/heartbeat", (HttpContext ctx, AgentHello body, Store s, TimeProvider clock) =>
@@ -193,68 +224,79 @@ namespace Rpa.Orchestrator
                 return Results.Ok(new { robot.Id, robot.Name });
             });
 
-            // Long poll: returns a job as soon as one can be claimed, or 204 after LongPoll.
+            // Long poll: returns a job as soon as one can be claimed, or 204 after LongPoll. One poll per robot:
+            // a new poll ends the previous one, so a robot token cannot hold many connections.
             agent.MapPost("/next", async (HttpContext ctx, Store s, Vault v, TimeProvider clock) =>
             {
                 var robot = (RobotRow)ctx.Items[RobotItem]!;
-                // Real elapsed time, not the injectable clock: that one is for timestamps and schedules.
-                var waited = System.Diagnostics.Stopwatch.StartNew();
-                while (!ctx.RequestAborted.IsCancellationRequested)
+                using var mine = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+                if (ActivePolls.TryGetValue(robot.Id, out var previous)) { try { previous.Cancel(); } catch (ObjectDisposedException) { } }
+                ActivePolls[robot.Id] = mine;
+                try
                 {
                     s.Heartbeat(robot.Id, clock.GetUtcNow(), null, null);
-                    if (s.Claim(robot, clock.GetUtcNow()) is { } job)
+                    // Real elapsed time, not the injectable clock: that one is for timestamps and schedules.
+                    var waited = System.Diagnostics.Stopwatch.StartNew();
+                    while (!mine.IsCancellationRequested)
                     {
-                        var flow = s.Flow(job.Flow);
-                        if (flow is null)
+                        if (s.Claim(robot, clock.GetUtcNow()) is { } job)
                         {
-                            s.Finish(job.Id, robot.Id, JobStatus.Failed, $"Flow '{job.Flow}' was deleted.", null, clock.GetUtcNow());
-                            continue;
+                            try
+                            {
+                                if (Prepare(job, robot, s, v, clock) is { } ready) return Results.Ok(ready);
+                                continue;   // failed before running (missing flow or secret): try the next job
+                            }
+                            catch
+                            {
+                                s.Requeue(job.Id);   // e.g. the vault cannot decrypt: give the job back, do not strand it
+                                throw;
+                            }
                         }
-                        // Send only the secrets this flow references, decrypted, as the "secrets" object variable.
-                        var secrets = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        var missing = new List<string>();
-                        foreach (var name in SecretRef().Matches(flow.Content).Select(m => m.Groups[1].Value).Distinct(StringComparer.OrdinalIgnoreCase))
-                        {
-                            if (s.Secret(name) is { } blob) secrets[name] = v.Decrypt(blob, name);
-                            else missing.Add(name);
-                        }
-                        if (missing.Count > 0)
-                        {
-                            s.Finish(job.Id, robot.Id, JobStatus.Failed, $"Missing secrets: {string.Join(", ", missing)}", null, clock.GetUtcNow());
-                            continue;
-                        }
-                        return Results.Ok(new AgentJob(job.Id, job.Flow, job.FlowVersion, flow.Content,
-                            JsonSerializer.Deserialize<Dictionary<string, string>>(job.Vars) ?? [], secrets));
+                        if (waited.Elapsed >= LongPoll) break;
+                        try { await Task.Delay(TimeSpan.FromMilliseconds(500), mine.Token); }
+                        catch (OperationCanceledException) { break; }
                     }
-                    if (waited.Elapsed >= LongPoll) break;
-                    try { await Task.Delay(TimeSpan.FromMilliseconds(500), ctx.RequestAborted); }
-                    catch (OperationCanceledException) { break; }
+                    return Results.NoContent();
                 }
-                return Results.NoContent();
+                finally
+                {
+                    ActivePolls.TryRemove(new KeyValuePair<string, CancellationTokenSource>(robot.Id, mine));
+                }
             });
 
-            agent.MapPost("/jobs/{id}/log", (string id, HttpContext ctx, AgentLog body, Store s) =>
+            // Log lines also mean "still working on it" (job activity). The reply tells the robot to stop when the job
+            // was cancelled or is no longer running there (failed as lost, removed, ...).
+            agent.MapPost("/jobs/{id}/log", (string id, HttpContext ctx, AgentLog body, Store s, TimeProvider clock) =>
             {
                 var robot = (RobotRow)ctx.Items[RobotItem]!;
-                s.AppendLog(id, robot.Id, string.Concat(body.Lines.Select(l => l + "\n")));
-                return Results.Ok(new { cancel = s.Job(id)?.CancelRequested ?? true });   // the robot learns about cancellation here
+                var now = clock.GetUtcNow();
+                s.Heartbeat(robot.Id, now, null, null);
+                var running = s.AppendLog(id, robot.Id, string.Concat((body.Lines ?? []).Select(l => l + "\n")), now);
+                return Results.Ok(new { cancel = !running || s.Job(id)?.CancelRequested == true });
             });
 
-            agent.MapPost("/jobs/{id}/artifacts/{name}", async (string id, string name, HttpContext ctx, Store s) =>
+            agent.MapPost("/jobs/{id}/artifacts/{name}", async (string id, string name, HttpContext ctx, Store s, TimeProvider clock) =>
             {
                 var robot = (RobotRow)ctx.Items[RobotItem]!;
-                if (s.Job(id) is not { } job || job.RobotId != robot.Id) return Results.NotFound();
+                if (s.Job(id) is not { } job || job.RobotId != robot.Id || job.Status != JobStatus.Running) return Results.NotFound();
                 if (name.Contains('/') || name.Contains('\\') || name.Length > 120) return Results.BadRequest();
+                if (s.ArtifactCount(id) >= MaxArtifactsPerJob) return Results.StatusCode(429);
+                if (ctx.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+                    limit.MaxRequestBodySize = MaxArtifactBytes;   // rejected while reading, not after buffering
                 using var ms = new MemoryStream();
-                await ctx.Request.Body.CopyToAsync(ms);
-                if (ms.Length > 20 * 1024 * 1024) return Results.StatusCode(413);
+                try { await ctx.Request.Body.CopyToAsync(ms); }
+                catch (Microsoft.AspNetCore.Http.BadHttpRequestException) { return Results.StatusCode(413); }
+                if (ms.Length > MaxArtifactBytes) return Results.StatusCode(413);
                 s.SaveArtifact(id, name, ms.ToArray());
+                s.Heartbeat(robot.Id, clock.GetUtcNow(), null, null);
+                s.Touch(id, clock.GetUtcNow());
                 return Results.NoContent();
             });
 
             agent.MapPost("/jobs/{id}/finish", (string id, HttpContext ctx, AgentFinish body, Store s, TimeProvider clock) =>
             {
                 var robot = (RobotRow)ctx.Items[RobotItem]!;
+                s.Heartbeat(robot.Id, clock.GetUtcNow(), null, null);
                 var cancelled = s.Job(id)?.CancelRequested == true && !body.Success;
                 var status = body.Success ? JobStatus.Succeeded : cancelled ? JobStatus.Cancelled : JobStatus.Failed;
                 return s.Finish(id, robot.Id, status, body.Error, body.Result?.GetRawText(), clock.GetUtcNow())
@@ -267,10 +309,10 @@ namespace Rpa.Orchestrator
     public sealed record NewRobot(string Name);
     public sealed record NewJob(string Flow, Dictionary<string, string>? Vars, string? Robot, int? Priority);
     public sealed record NewSchedule(string Flow, string Cron, string? TimeZone, Dictionary<string, string>? Vars, string? Robot, bool? Enabled);
-    public sealed record SecretValue(string Value);
+    public sealed record SecretValue(string? Value);
     public sealed record AgentHello(string? Machine, string? Version);
     public sealed record AgentJob(string Id, string Flow, int FlowVersion, string FlowJson, Dictionary<string, string> Vars, Dictionary<string, string> Secrets);
-    public sealed record AgentLog(List<string> Lines);
+    public sealed record AgentLog(List<string>? Lines);
     public sealed record AgentFinish(bool Success, string? Error, JsonElement? Result);
 
     /// <summary>Enqueues jobs for due schedules and computes their next run.</summary>
@@ -304,6 +346,7 @@ namespace Rpa.Orchestrator
     /// <summary>Every few seconds: start due schedules, fail jobs of robots that went silent.</summary>
     public sealed class BackgroundLoop(Scheduler scheduler, Store store, TimeProvider clock, ILogger<BackgroundLoop> log) : BackgroundService
     {
+        /// <summary>A robot is shown offline after this, and a running job with no activity (log, artifact) for this long fails.</summary>
         public static readonly TimeSpan RobotTimeout = TimeSpan.FromMinutes(2);
 
         protected override async Task ExecuteAsync(CancellationToken ct)

@@ -7,32 +7,56 @@ namespace Rpa.Drivers.Java;
 /// <summary>
 /// Java Swing/AWT apps through the Java Access Bridge. Without the bridge (not installed or not enabled with
 /// <c>jabswitch -enable</c>), the driver reports that it cannot see any window.
-/// Elements hold references to objects in the Java VM. They are not released one by one; the VM frees them
-/// when the app exits.
+/// Elements hold references to objects in the Java VM. Each GetRoot starts a new generation; references from
+/// generations older than the previous one are released, so polling a long-running app does not grow its heap,
+/// while elements found by the latest lookup stay valid for the step that acts on them.
 /// </summary>
 public sealed class JavaDriver : IAutomationDriver
 {
+    private readonly Lock _gate = new();
+    private readonly Queue<List<(int Vm, long Obj)>> _generations = new();
+
     public string Name => "java";
     public int Priority => 25;
 
     public DriverFit Probe(nint windowHandle)
     {
         var jab = Instance;
-        return jab is not null && jab.Invoke(() => Native.isJavaWindow(windowHandle)) != 0 ? DriverFit.Full : DriverFit.None;
+        if (jab is null) return DriverFit.None;
+        try { return jab.Invoke(() => Native.isJavaWindow(windowHandle)) != 0 ? DriverFit.Full : DriverFit.None; }
+        catch (TimeoutException) { return DriverFit.None; }   // the bridge is busy: do not stall probing of other apps
     }
 
     public IUiElement? GetRoot(nint windowHandle)
     {
         var jab = Instance;
         if (jab is null) return null;
+        var generation = NewGeneration(jab);
         return jab.Invoke<IUiElement?>(() =>
-            Native.isJavaWindow(windowHandle) != 0 && Native.getAccessibleContextFromHWND(windowHandle, out var vm, out var ac) != 0
-                ? new JavaElement(jab, vm, ac, windowHandle)
-                : null);
+        {
+            if (Native.isJavaWindow(windowHandle) == 0 || Native.getAccessibleContextFromHWND(windowHandle, out var vm, out var ac) == 0) return null;
+            lock (_gate) generation.Add((vm, ac));
+            return new JavaElement(jab, vm, ac, windowHandle, generation, _gate);
+        });
+    }
+
+    private List<(int, long)> NewGeneration(JavaAccessBridge jab)
+    {
+        List<(int Vm, long Obj)>? stale = null;
+        var current = new List<(int, long)>();
+        lock (_gate)
+        {
+            _generations.Enqueue(current);
+            if (_generations.Count > 2) stale = _generations.Dequeue();
+        }
+        if (stale is { Count: > 0 })
+            try { jab.Invoke(() => { foreach (var (vm, obj) in stale) Native.releaseJavaObject(vm, obj); return 0; }); }
+            catch (TimeoutException) { }
+        return current;
     }
 }
 
-internal sealed class JavaElement(JavaAccessBridge jab, int vm, long ac, nint hwnd) : IUiElement
+internal sealed class JavaElement(JavaAccessBridge jab, int vm, long ac, nint hwnd, List<(int Vm, long Obj)> generation, Lock gate) : IUiElement
 {
     private ElementInfo? _info;
     private bool _hasText, _hasAction;
@@ -45,19 +69,28 @@ internal sealed class JavaElement(JavaAccessBridge jab, int vm, long ac, nint hw
     {
         var count = jab.Invoke(() => Native.getAccessibleContextInfo(vm, ac, out var i) != 0 ? i.childrenCount : 0);
         if (count <= 0 || count > 10_000) return [];   // huge tables: use descendant selectors on visible rows instead
-        return jab.Invoke(() => Enumerable.Range(0, count)
-            .Select(i => Native.getAccessibleChildFromContext(vm, ac, i))
-            .Where(c => c != 0)
-            .Select(c => (IUiElement)new JavaElement(jab, vm, c, hwnd))
-            .ToList());
+        return jab.Invoke(() =>
+        {
+            var children = Enumerable.Range(0, count).Select(i => Native.getAccessibleChildFromContext(vm, ac, i)).Where(c => c != 0).ToList();
+            lock (gate) generation.AddRange(children.Select(c => (vm, c)));
+            return children.Select(c => (IUiElement)new JavaElement(jab, vm, c, hwnd, generation, gate)).ToList();
+        });
     }
 
+    /// <summary>
+    /// Real input on the element's bounds. An accessible action runs synchronously on Java's UI thread: one that opens
+    /// a modal dialog would not return until the dialog closes, blocking the bridge. Actions are only the fallback
+    /// for elements without on-screen bounds.
+    /// </summary>
     public void Click(MouseButton button = MouseButton.Left, bool doubleClick = false)
     {
-        _ = Info;
-        if (button == MouseButton.Left && !doubleClick && _hasAction && jab.Invoke(() => DoAction("click") || DoAction("press") || DoAction("toggle")))
+        if (!Info.Bounds.IsEmpty || button != MouseButton.Left || doubleClick || !_hasAction)
+        {
+            Input.Click(Info.Bounds, button, doubleClick);
             return;
-        Input.Click(Info.Bounds, button, doubleClick);
+        }
+        if (!jab.Invoke(() => DoAction("click") || DoAction("press") || DoAction("toggle")))
+            throw new ActionNotSupportedException(Driver, "click (no bounds and no click action)");
     }
 
     public void SetText(string text)
