@@ -37,6 +37,11 @@ try {
     Check 'win32 driver sees the Clear button' { $w32 -match 'button "Clear"' }
     Check 'win32 driver cannot see the painted Save (expected; gdihook covers it in Phase 2)' { $w32 -notmatch '"\s*Save"' }
 
+    $msaa = Rpa @('inspect', '--title', 'RPA Fixture - Win32 (x86)', '--driver', 'msaa')
+    Write-Host $msaa
+    Check 'msaa driver sees the Clear push button with default action Press' { $msaa -match 'button "Clear".*defaultAction=Press' }
+    Check 'msaa driver sees both edits' { ([regex]::Matches($msaa, '(?m)^\s+edit ')).Count -ge 2 }
+
     $uia = Rpa @('inspect', '--title', 'RPA Fixture - WinForms', '--driver', 'uia', '--depth', '4')
     Write-Host $uia
     Check 'uia driver sees WinForms btnSave by AutomationId' { $uia -match '#btnSave' }
@@ -53,6 +58,7 @@ finally {
 foreach ($run in @(
         @{ Name = 'flow: win32 fixture x86 (WM_SETTEXT, real click)'; Args = @('run', (Join-Path $Root 'samples\win32-fixture.flow.json'), '--var', 'arch=x86') },
         @{ Name = 'flow: win32 fixture x64'; Args = @('run', (Join-Path $Root 'samples\win32-fixture.flow.json'), '--var', 'arch=x64') },
+        @{ Name = 'flow: msaa on win32 fixture x86 (accValue, accDoDefaultAction)'; Args = @('run', (Join-Path $Root 'samples\msaa-fixture.flow.json')) },
         @{ Name = 'flow: winforms fixture (UIA Value + Invoke)'; Args = @('run', (Join-Path $Root 'samples\winforms-fixture.flow.json')) })) {
     $o = Rpa $run.Args
     Write-Host $o

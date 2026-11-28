@@ -14,7 +14,7 @@ each driver, and the robot tries them in order.
 |---|---|---|---|
 | `uia` (FlaUI UIA3) | 10 | WPF, WinForms, UWP/WinUI, Qt, Chromium/Electron | tree read + actions (Invoke, Value, real input): done |
 | `uia2` (FlaUI UIA2) | 15 | Same, and sometimes sees more in legacy Win32/WinForms apps | tree read: done |
-| `msaa` (IAccessible) | 20 | MFC, ActiveX, Delphi | Phase 1 |
+| `msaa` (IAccessible) | 20 | MFC, ActiveX, Delphi | tree read + actions (accDoDefaultAction, accValue, accSelect): done |
 | `win32` (HWND) | 30 | Any windowed control: ThunderRT6*, TEdit, MFC | tree read + actions (WM_SETTEXT, real click, typing): done |
 | `gdihook` (injected DLL) | 40 | Windowless and owner-drawn text in any GDI app | DLL builds and hooks ExtTextOutW; driver: Phase 2 |
 | `vision` (OpenCV + OCR) | 50 | Anything else, e.g. Citrix or canvases | Phase 4 |
@@ -31,7 +31,7 @@ each driver, and the robot tries them in order.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | **0. Setup** (code done; VM run pending) | Repo, solution, driver interface, selectors and flow model with tests, win32/uia tree read, CLI, hook DLL toolchain, fixtures, VM scripts, CI | `scripts/build.sh` green on Ubuntu; `vm/run.sh smoke` green in the VM |
-| **1. Driver core** (in progress: runner, actions, fixture flows done; MSAA driver and VM verification left) | Actions (SendInput, Invoke/Value patterns, BM_CLICK, WM_SETTEXT), MSAA driver, window matching, waits and retries, flow interpreter, `${var}` expressions | `rpa run` fills and saves the customer form in the WinForms and Win32 fixtures |
+| **1. Driver core** (code done; VM verification left) | Actions (SendInput, Invoke/Value patterns, BM_CLICK, WM_SETTEXT), MSAA driver, window matching, waits and retries, flow interpreter, `${var}` expressions | `rpa run` fills and saves the customer form in the WinForms and Win32 fixtures |
 | 2. GDI hook driver | Injector (SetWindowsHookEx / CreateRemoteThread, matched to target arch), more APIs (A/W variants, DrawTextEx, PolyTextOut), DC-to-window coordinates, memory DCs, named-pipe text map, text-run elements | Read and click the painted Save, grid cells and status in the Win32 fixture (x86 + x64) and a Lazarus fixture |
 | 3. Studio + recorder | Element picker with highlight overlay, selector generation across drivers, React Flow editor, step debugger | Record and replay on every fixture |
 | 4. Vision + plugins | OCR and template matching, Java Access Bridge, browser, Office | |

@@ -1,0 +1,26 @@
+{
+  "name": "msaa-fixture",
+  "variables": { "first": "Alan", "arch": "x86" },
+  "steps": [
+    { "type": "launch", "path": "../fixtures/fixture-win32-${arch}.exe" },
+    { "type": "wait", "for": { "window": { "title": "RPA Fixture - Win32 (${arch})" }, "paths": [{ "driver": "msaa" }] } },
+
+    { "type": "typeText", "label": "First name (accValue, else WM_SETTEXT)", "text": "${first}",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "msaa", "steps": [{ "match": { "role": "edit", "ctrlId": "101" } }] }] } },
+    { "type": "getText", "label": "Read via accValue", "into": "readFirst",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "msaa", "steps": [{ "match": { "role": "edit", "ctrlId": "101" } }] }] } },
+    { "type": "assert", "condition": "${readFirst} == ${first}", "message": "MSAA read back '${readFirst}'" },
+
+    { "type": "click", "label": "Clear (accDoDefaultAction 'Press')",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "msaa", "steps": [{ "match": { "role": "button", "name": "Clear", "defaultAction": "Press" } }] }] } },
+    { "type": "getText", "into": "afterClear",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "101" } }] }] } },
+    { "type": "assert", "condition": "!${afterClear}", "message": "Clear via MSAA did not empty the field: '${afterClear}'" },
+
+    { "type": "close", "window": { "title": "RPA Fixture - Win32 (${arch})" } }
+  ]
+}
