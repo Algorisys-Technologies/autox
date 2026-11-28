@@ -53,6 +53,17 @@ public sealed partial class Win32Desktop : IDesktop
 
     public void Close(nint windowHandle) => PostMessage(windowHandle, WM_CLOSE, 0, 0);
 
+    /// <summary>PNG of the whole virtual screen (all monitors). Needs an unlocked interactive desktop.</summary>
+    public void Screenshot(string path)
+    {
+        int x = GetSystemMetrics(SM_XVIRTUALSCREEN), y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+        int w = GetSystemMetrics(SM_CXVIRTUALSCREEN), h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+        using var bmp = new System.Drawing.Bitmap(w, h);
+        using (var g = System.Drawing.Graphics.FromImage(bmp))
+            g.CopyFromScreen(x, y, 0, 0, new System.Drawing.Size(w, h));
+        bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+    }
+
     private string ProcessName(int pid)
     {
         if (_processNames.TryGetValue(pid, out var n)) return n;
@@ -62,6 +73,10 @@ public sealed partial class Win32Desktop : IDesktop
     }
 
     private const int SW_RESTORE = 9;
+    private const int SM_XVIRTUALSCREEN = 76, SM_YVIRTUALSCREEN = 77, SM_CXVIRTUALSCREEN = 78, SM_CYVIRTUALSCREEN = 79;
+
+    [LibraryImport("user32.dll")]
+    private static partial int GetSystemMetrics(int index);
     private const uint WM_CLOSE = 0x0010;
 
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")]

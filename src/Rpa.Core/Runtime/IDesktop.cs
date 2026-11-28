@@ -14,6 +14,9 @@ public interface IDesktop
 
     /// <summary>Politely ask the window to close (WM_CLOSE).</summary>
     void Close(nint windowHandle);
+
+    /// <summary>Saves a PNG of the whole virtual screen.</summary>
+    void Screenshot(string path);
 }
 
 public sealed record WindowRef(nint Handle, string Title, string ClassName, string ProcessName, int ProcessId);

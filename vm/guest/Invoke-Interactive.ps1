@@ -10,7 +10,8 @@
 #>
 param(
     [Parameter(Mandatory)] [string] $Command,
-    [int] $TimeoutSec = 120
+    [int] $TimeoutSec = 600,
+    [string] $WorkingDirectory = $(if (Test-Path C:\rpa) { 'C:\rpa' } else { $env:USERPROFILE })
 )
 $ErrorActionPreference = 'Stop'
 $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -21,7 +22,7 @@ $task = "rpa-interactive-$id"
 # /V:ON + !ERRORLEVEL!: delayed expansion, so the exit code is read after the command ran
 # (%ERRORLEVEL% would be expanded when the line is parsed, before the command runs).
 $cmdLine = "/V:ON /c $Command > `"$out`" 2>&1 & echo !ERRORLEVEL! > `"$done`""
-$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $cmdLine
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument $cmdLine -WorkingDirectory $WorkingDirectory
 $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
 Register-ScheduledTask -TaskName $task -Action $action -Principal $principal | Out-Null
 try {

@@ -57,6 +57,8 @@ public class FlowRunnerTests
         public int Launch(string path, string? arguments, string? workingDirectory) { Launched.Add(path); OnLaunch?.Invoke(path); return 42; }
         public void Activate(nint windowHandle) => Activated.Add(windowHandle);
         public void Close(nint windowHandle) => Open.RemoveAll(w => w.Handle == windowHandle);
+        public List<string> Screenshots { get; } = [];
+        public void Screenshot(string path) { Screenshots.Add(path); File.WriteAllBytes(path, []); }
     }
 
     /// <summary>In-memory element with editable text and click counting.</summary>
@@ -165,6 +167,36 @@ public class FlowRunnerTests
         Assert.False(r.Success);
         Assert.Contains("Press OK", r.Error);
         Assert.Contains("not found", r.Error);
+    }
+
+    [Fact]
+    public async Task Failure_is_recorded_with_one_screenshot_at_the_failing_step()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rpa-test-" + Guid.NewGuid().ToString("N"));
+        var runner = new FlowRunner(new SelectorEngine(new DriverRegistry(), _desktop), _desktop, artifactsDirectory: dir);
+        var flow = Flow.FromJson("""
+        { "name": "t", "steps": [
+          { "type": "set", "name": "x", "value": "1" },
+          { "type": "if", "condition": "${x} == 1", "then": [
+              { "type": "log", "message": "inside" },
+              { "type": "assert", "label": "must fail", "condition": "${x} == 2" } ] } ] }
+        """);
+        try
+        {
+            var r = await runner.RunAsync(flow, ct: TestContext.Current.CancellationToken);
+            Assert.False(r.Success);
+            Assert.Equal(["1", "2.1", "2.2", "2"], r.Steps.Select(s => s.Id));
+            var failed = r.Steps.Single(s => s.Id == "2.2");
+            Assert.Equal(StepStatus.Failed, failed.Status);
+            Assert.Equal("must fail", failed.Label);
+            Assert.NotNull(failed.Screenshot);
+            Assert.Null(r.Steps.Single(s => s.Id == "2").Screenshot);   // the enclosing if does not capture again
+            Assert.Single(_desktop.Screenshots);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
     }
 
     [Fact]

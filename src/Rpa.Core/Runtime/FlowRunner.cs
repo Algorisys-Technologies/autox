@@ -5,12 +5,17 @@ using Rpa.Core.Selectors;
 
 namespace Rpa.Core.Runtime;
 
-/// <summary>Interprets a <see cref="Flow"/>. Selector values and texts are interpolated with <c>${var}</c> before use.</summary>
-public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null)
+/// <summary>
+/// Interprets a <see cref="Flow"/>. Selector values and texts are interpolated with <c>${var}</c> before use.
+/// Every step is recorded in <see cref="FlowResult.Steps"/>. With <paramref name="artifactsDirectory"/> set,
+/// the screen is captured when a step fails.
+/// </summary>
+public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null, string? artifactsDirectory = null)
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
     private readonly Action<string> _log = log ?? (_ => { });
+    private List<StepRecord> _records = [];
 
     public async Task<FlowResult> RunAsync(Flow flow, IReadOnlyDictionary<string, string>? inputs = null, CancellationToken ct = default)
     {
@@ -18,39 +23,64 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
         foreach (var (k, v) in flow.Variables) vars[k] = Variables.FromJson(v);
         if (inputs is not null) foreach (var (k, v) in inputs) vars[k] = v;
 
+        _records = [];
         var sw = Stopwatch.StartNew();
         try
         {
-            await RunStepsAsync(flow.Steps, vars, depth: 0, ct);
-            return new FlowResult(true, null, vars.All, sw.Elapsed);
+            await RunStepsAsync(flow.Steps, vars, depth: 0, prefix: "", ct);
+            return new FlowResult(true, null, vars.All, sw.Elapsed, _records);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return new FlowResult(false, ex.Message, vars.All, sw.Elapsed);
+            return new FlowResult(false, ex.Message, vars.All, sw.Elapsed, _records);
         }
     }
 
-    private async Task RunStepsAsync(List<FlowStep> steps, Variables vars, int depth, CancellationToken ct)
+    private async Task RunStepsAsync(List<FlowStep> steps, Variables vars, int depth, string prefix, CancellationToken ct)
     {
         for (var i = 0; i < steps.Count; i++)
         {
             var step = steps[i];
-            var name = $"{new string(' ', depth * 2)}[{i + 1}] {StepType(step)}{(step.Label is null ? "" : $" \"{step.Label}\"")}";
+            var id = prefix + (i + 1);
+            var type = StepType(step);
+            var name = $"{new string(' ', depth * 2)}[{id}] {type}{(step.Label is null ? "" : $" \"{step.Label}\"")}";
             var sw = Stopwatch.StartNew();
             try
             {
-                await RunStepAsync(step, vars, depth, ct);
+                await RunStepAsync(step, vars, depth, id + ".", ct);
+                _records.Add(new StepRecord(id, type, step.Label, StepStatus.Ok, sw.Elapsed, null, null));
                 _log($"{name} ok ({sw.ElapsedMilliseconds} ms)");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // Capture only where the failure happened, not again in each enclosing if/loop.
+                var screenshot = ex is StepFailedException ? null : Capture(id);
+                var status = step.ContinueOnError ? StepStatus.FailedContinued : StepStatus.Failed;
+                _records.Add(new StepRecord(id, type, step.Label, status, sw.Elapsed, ex.Message, screenshot));
                 if (!step.ContinueOnError) throw new StepFailedException(name, ex);
                 _log($"{name} FAILED, continuing: {ex.Message}");
             }
         }
     }
 
-    private async Task RunStepAsync(FlowStep step, Variables vars, int depth, CancellationToken ct)
+    private string? Capture(string stepId)
+    {
+        if (artifactsDirectory is null) return null;
+        try
+        {
+            Directory.CreateDirectory(artifactsDirectory);
+            var path = Path.Combine(artifactsDirectory, $"step-{stepId.Replace('.', '_')}-failed.png");
+            desktop.Screenshot(path);
+            return path;
+        }
+        catch (Exception ex)
+        {
+            _log($"  (screenshot failed: {ex.Message})");
+            return null;
+        }
+    }
+
+    private async Task RunStepAsync(FlowStep step, Variables vars, int depth, string childPrefix, CancellationToken ct)
     {
         var timeout = step.Timeout ?? DefaultTimeout;
         switch (step)
@@ -91,7 +121,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
             }
 
             case IfStep s:
-                await RunStepsAsync(Condition.Evaluate(s.Condition, vars) ? s.Then : s.Else, vars, depth + 1, ct);
+                await RunStepsAsync(Condition.Evaluate(s.Condition, vars) ? s.Then : s.Else, vars, depth + 1, childPrefix, ct);
                 break;
 
             case LoopStep s:
@@ -105,7 +135,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 foreach (var item in items)
                 {
                     vars[s.As] = item;
-                    await RunStepsAsync(s.Body, vars, depth + 1, ct);
+                    await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, ct);
                 }
                 break;
             }
@@ -173,7 +203,13 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
     };
 }
 
-public sealed record FlowResult(bool Success, string? Error, IReadOnlyDictionary<string, object?> Variables, TimeSpan Elapsed);
+public sealed record FlowResult(bool Success, string? Error, IReadOnlyDictionary<string, object?> Variables, TimeSpan Elapsed,
+    IReadOnlyList<StepRecord> Steps);
+
+/// <summary>One executed step. <see cref="Id"/> is its position, e.g. "3.2" = second step inside the third.</summary>
+public sealed record StepRecord(string Id, string Type, string? Label, StepStatus Status, TimeSpan Elapsed, string? Error, string? Screenshot);
+
+public enum StepStatus { Ok, Failed, FailedContinued }
 
 public sealed class StepFailedException(string step, Exception inner) : Exception($"{step.Trim()} failed: {inner.Message}", inner);
 

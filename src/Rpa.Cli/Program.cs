@@ -170,10 +170,12 @@ validate.SetAction(pr =>
 });
 root.Subcommands.Add(validate);
 
-// rpa run flow.json [--var name=value ...]
+// rpa run flow.json [--var name=value ...] [--artifacts dir | --no-artifacts]
 var runFlowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };
 var varOpt = new Option<string[]>("--var") { Description = "Set a flow variable: --var name=value (repeatable).", AllowMultipleArgumentsPerToken = false };
-var run = new Command("run", "Run a flow.") { runFlowArg, varOpt };
+var artifactsOpt = new Option<string?>("--artifacts") { Description = "Folder for result.json and failure screenshots. Default: runs/<flow>-<timestamp> in the current folder." };
+var noArtifactsOpt = new Option<bool>("--no-artifacts") { Description = "Do not write result.json or screenshots." };
+var run = new Command("run", "Run a flow.") { runFlowArg, varOpt, artifactsOpt, noArtifactsOpt };
 run.SetAction(async (pr, ct) =>
 {
     var file = pr.GetValue(runFlowArg)!;
@@ -182,12 +184,37 @@ run.SetAction(async (pr, ct) =>
         .Select(v => v.Split('=', 2))
         .ToDictionary(kv => kv[0], kv => kv.Length > 1 ? kv[1] : "");
 
+    var artifacts = pr.GetValue(noArtifactsOpt) ? null
+        : pr.GetValue(artifactsOpt) ?? Path.Combine(Environment.CurrentDirectory, "runs", $"{flow.Name}-{DateTime.Now:yyyyMMdd-HHmmss}");
+
     var desktop = new Win32Desktop { BaseDirectory = file.DirectoryName! };
-    var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop, Console.WriteLine);
+    var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop, Console.WriteLine, artifacts);
     Console.WriteLine($"Running '{flow.Name}'");
     var result = await runner.RunAsync(flow, inputs, ct);
     Console.WriteLine(result.Success ? $"PASSED in {result.Elapsed.TotalSeconds:0.0}s" : $"FAILED in {result.Elapsed.TotalSeconds:0.0}s: {result.Error}");
     foreach (var (k, v) in result.Variables) Console.WriteLine($"  {k} = {Variables.ToText(v)}");
+
+    if (artifacts is not null)
+    {
+        Directory.CreateDirectory(artifacts);
+        var report = new
+        {
+            flow = flow.Name,
+            file = file.FullName,
+            success = result.Success,
+            error = result.Error,
+            elapsedMs = (long)result.Elapsed.TotalMilliseconds,
+            variables = result.Variables.ToDictionary(kv => kv.Key, kv => Variables.ToText(kv.Value)),
+            steps = result.Steps.Select(st => new
+            {
+                st.Id, st.Type, st.Label, status = st.Status.ToString(), elapsedMs = (long)st.Elapsed.TotalMilliseconds, st.Error,
+                screenshot = st.Screenshot is null ? null : Path.GetFileName(st.Screenshot),
+            }),
+        };
+        File.WriteAllText(Path.Combine(artifacts, "result.json"),
+            JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+        Console.WriteLine($"Artifacts: {artifacts}");
+    }
     return result.Success ? 0 : 1;
 });
 root.Subcommands.Add(run);

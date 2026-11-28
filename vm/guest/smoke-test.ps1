@@ -5,6 +5,7 @@
 #>
 param([string] $Root = (Split-Path $PSScriptRoot -Parent))
 $ErrorActionPreference = 'Stop'
+Set-Location $Root   # flows write run artifacts to .\runs
 $rpa = Join-Path $Root 'rpa\rpa.exe'
 $fx = Join-Path $Root 'fixtures'
 $failures = 0

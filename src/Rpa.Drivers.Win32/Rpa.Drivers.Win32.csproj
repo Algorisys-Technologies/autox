@@ -4,6 +4,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <!-- System.Drawing for screenshots. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
   </ItemGroup>
 </Project>

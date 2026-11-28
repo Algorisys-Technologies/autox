@@ -50,6 +50,7 @@ rpa pick [--delay 5] [--gdihook]                     # hover an element; prints 
 rpa pick --title "RPA Fixture*" --client 150,59      # same, scripted: a point in the window's client area
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
+                  [--artifacts dir | --no-artifacts] # result.json + a screenshot of each failed step (default: runs/<flow>-<time>)
 ```
 
 Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `if`, `loop`, `set`, `log`, `assert`, `close`.
