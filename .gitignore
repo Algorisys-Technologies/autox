@@ -9,3 +9,5 @@ build/
 node_modules/
 TestResults/
 .toolchain/
+.playwright-mcp/
+studio/dist/

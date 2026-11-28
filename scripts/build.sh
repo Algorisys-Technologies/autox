@@ -4,16 +4,17 @@
 #                    which guest-setup.ps1 installs. --self-contained bundles the runtime (about 150 MB more).
 #   out/native/      rpa-gdihook-{x86,x64}.dll, rpa-inject-{x86,x64}.exe
 #   out/fixtures/    fixture-win32-x86.exe, fixture-win32-x64.exe, fixture-winforms.exe
+#   out/studio/      Studio web UI (served by `rpa studio`)
 #   out/vm/          guest-side PowerShell scripts
 #   out/samples/     sample flows
 #
-# Usage: scripts/build.sh [--skip-tests] [--skip-native] [--self-contained]
+# Usage: scripts/build.sh [--skip-tests] [--skip-native] [--skip-studio] [--self-contained]
 # Env:   MINGW_ROOT=/path/to/usr  to use a mingw-w64 toolchain that is not installed in /usr.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT=$PWD
-SKIP_TESTS=0; SKIP_NATIVE=0; SC=false
-for a in "$@"; do case $a in --skip-tests) SKIP_TESTS=1;; --skip-native) SKIP_NATIVE=1;; --self-contained) SC=true;; *) echo "unknown arg $a"; exit 2;; esac; done
+SKIP_TESTS=0; SKIP_NATIVE=0; SKIP_STUDIO=0; SC=false
+for a in "$@"; do case $a in --skip-tests) SKIP_TESTS=1;; --skip-native) SKIP_NATIVE=1;; --skip-studio) SKIP_STUDIO=1;; --self-contained) SC=true;; *) echo "unknown arg $a"; exit 2;; esac; done
 
 rm -rf out && mkdir -p out/native out/fixtures
 
@@ -46,6 +47,12 @@ if [[ $SKIP_NATIVE == 0 ]]; then
     cp build/native-$arch/gdihook/rpa-gdihook-$arch.dll build/native-$arch/inject/rpa-inject-$arch.exe out/native/
     cp build/native-$arch/fixtures/win32-form/fixture-win32-$arch.exe out/fixtures/
   done
+fi
+
+if [[ $SKIP_STUDIO == 0 ]]; then
+  echo "== Studio UI (npm)"
+  (cd studio && { [[ -d node_modules ]] || npm ci --no-audit --no-fund; } && npm run build --silent)
+  cp -r studio/dist out/studio
 fi
 
 cp -r vm/guest out/vm

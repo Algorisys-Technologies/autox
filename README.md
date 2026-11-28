@@ -13,7 +13,9 @@ src/Rpa.Drivers.Uia      UI Automation through FlaUI (uia = UIA3, uia2 = UIA2)
 src/Rpa.Drivers.Win32    HWND tree, classes, WM_GETTEXT, process architecture
 src/Rpa.Drivers.Msaa     IAccessible: default actions, accValue, focus
 src/Rpa.Drivers.GdiHook  injects the hook, reads its text map over a named pipe, painted text as elements
-src/Rpa.Cli              rpa.exe: drivers | windows | inspect | run
+src/Rpa.Cli              rpa.exe: drivers | windows | inspect | hook | pick | validate | run | studio
+src/Rpa.Studio           local API for Studio (127.0.0.1 + per-session token)
+studio/                  Studio web UI: React + CodeMirror (flows, editor, run, pick, inspect)
 native/gdihook           C++ hook DLL, x86 + x64 (MinHook): ExtTextOut/TextOut/DrawText/BitBlt -> text map
 native/inject            per-arch injector (CreateRemoteThread + LoadLibraryW)
 fixtures/                test apps: Win32 (x86/x64) with windowless painted controls, WinForms
@@ -48,6 +50,7 @@ rpa inspect --title "RPA Fixture*" [--driver uia|uia2|msaa|win32|gdihook] [--dep
 rpa hook --title "RPA Fixture*"                      # inject the GDI hook, show its stats
 rpa pick [--delay 5] [--gdihook]                     # hover an element; prints a selector (verified path per driver)
 rpa pick --title "RPA Fixture*" --client 150,59      # same, scripted: a point in the window's client area
+rpa studio [--workspace dir] [--port 5170]           # web UI: edit, run, pick, inspect
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
                   [--artifacts dir | --no-artifacts] # result.json + a screenshot of each failed step (default: runs/<flow>-<time>)
