@@ -26,7 +26,10 @@ each driver, and the robot tries them in order.
 - FlaUI 5 (UIA2 + UIA3), LibraryImport P/Invoke, System.CommandLine 2, xunit v3 on Microsoft.Testing.Platform.
 - C++20 hook DLL, x86 + x64, MinHook 1.3.4, statically linked, cross-compiled with mingw-w64.
 - Flows: a JSON DSL (`Rpa.Core.Flows`) with a C# interpreter in Phase 1. No WF4.
-- Studio (Phase 3): React + React Flow + Monaco in WebView2. Orchestrator (Phase 5): ASP.NET Core + PostgreSQL + SignalR.
+- Studio (Phase 3): React + CodeMirror, served locally by `rpa studio` (browser, token-protected); visual steps editor.
+- Orchestrator (Phase 5): ASP.NET Core minimal API + SQLite (no DB server), robots pull jobs by long poll (no inbound ports),
+  AES-256-GCM vault, vanilla-JS console. Platform-neutral; integration-tested on Linux.
+- Step plugins: data (ClosedXML/CSV), browser (Chrome DevTools Protocol, no drivers), images (own NCC matcher).
 
 ## Phases
 | Phase | Scope | Exit criteria |
