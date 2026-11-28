@@ -41,6 +41,28 @@ each driver, and the robot tries them in order.
 | **4. Vision + plugins** (done: OCR, image templates, browser (CDP), Excel/CSV, Java Access Bridge) | OCR and template matching, Java Access Bridge, browser, Office | |
 | **5. Orchestrator** (done: server, console, agent, schedules, vault; integration-tested on Linux) | Robot registry, queues, schedules, credential vault, run history | |
 
+## Windows verification status (2026-11-28)
+None of the Windows code has run on Windows yet: drivers, input, recorder, GDI hook, OCR, image capture, Java bridge
+and the VM smoke test. Everything platform-neutral is verified on Ubuntu (`scripts/build.sh` green: core, orchestrator
+and native tests; Studio and orchestrator UIs checked in a browser; browser steps run against headless Chromium).
+Do not add Windows features until `vm/run.sh smoke` passes.
+
+Blockers on the dev machine, both need the user:
+
+| Item | State | What to do |
+|---|---|---|
+| Windows 11 ISO | Missing. Microsoft blocks the scripted download. `~/vms/windows-11/` has only `virtio-win.iso` and `unattended.iso`. | Download it in a browser from https://www.microsoft.com/software-download/windows11 into `~/vms/windows-11/`, then rerun `vm/create-vm.sh`. |
+| mingw-w64 cross-compiler | Not installed system-wide (needs sudo). A temporary copy in a session scratchpad was used for earlier builds; it does not persist. | `sudo apt install mingw-w64` (or `scripts/bootstrap-ubuntu.sh`). Without it `scripts/build.sh` cannot build the native hook DLL, injector and Win32 fixture. |
+| Disk space | 37 GB free of 468 GB. The ISO is about 6 GB and the VM disk grows to about 40 GB. | Free space first. Candidates: lama-os builds (about 30 GB), video `build/` folders (about 25 GB). |
+
+Then, in order:
+```bash
+vm/create-vm.sh && scripts/build.sh && vm/deploy.sh && vm/run.sh smoke
+```
+Fix what fails. After the smoke test passes: test the GDI hook and OCR against a real VB6 app with windowless controls,
+then packaging (installer, code signing, agent as a Windows service), then SAP GUI if needed, then orchestrator
+hardening (HTTPS, users and roles, audit log).
+
 ## Known risks
 - **Antivirus/EDR flags DLL injection.** Code-sign the hook DLL; document allow-listing.
 - **Text drawn via memory DCs or glyph indices** (ETO_GLYPH_INDEX) needs coordinate translation or a glyph-to-character mapping.

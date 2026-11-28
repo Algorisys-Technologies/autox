@@ -33,6 +33,9 @@ vm/                      create-vm.sh, deploy.sh, run.sh; guest/ holds the Power
 
 ## Quick start
 
+The Windows side is not verified yet. See [Windows verification status](docs/PLAN.md#windows-verification-status-2026-11-28)
+for what is missing on the dev machine (Windows 11 ISO, mingw-w64, disk space).
+
 ```bash
 scripts/bootstrap-ubuntu.sh        # once: mingw-w64, cmake, quickemu (needs sudo)
 scripts/build.sh                   # builds, tests, and stages out/ (about 2 MB)
