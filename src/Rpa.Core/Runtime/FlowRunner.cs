@@ -160,6 +160,25 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                     throw new AssertionFailedException(s.Message is null ? $"Assertion failed: {s.Condition}" : vars.Interpolate(s.Message));
                 break;
 
+            case PressStep s:
+            {
+                var chords = KeyChord.ParseSequence(vars.Interpolate(s.Keys));
+                if (s.Window is not null)
+                {
+                    var match = Interpolate(new Selector { Window = s.Window }, vars).Window;
+                    var deadline = DateTime.UtcNow + timeout;
+                    WindowRef? w;
+                    while ((w = engine.MatchWindows(match).FirstOrDefault()) is null)
+                    {
+                        if (DateTime.UtcNow >= deadline) throw new InvalidOperationException("No window matches the press step's window.");
+                        await Task.Delay(SelectorEngine.PollInterval, ct);
+                    }
+                    desktop.Activate(w.Handle);
+                }
+                desktop.PressKeys(chords);
+                break;
+            }
+
             case CloseStep s:
                 foreach (var w in engine.MatchWindows(Interpolate(new Selector { Window = s.Window }, vars).Window).ToList())
                     desktop.Close(w.Handle);

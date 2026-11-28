@@ -71,6 +71,9 @@ export const api = {
     call<InspectResult>(`/inspect?hwnd=${enc(hwnd)}&depth=${depth}${driver ? `&driver=${enc(driver)}` : ''}`),
   pick: (delaySeconds: number, gdiHook: boolean) =>
     call<PickResult>('/pick', { method: 'POST', body: JSON.stringify({ delaySeconds, gdiHook }), headers: { 'Content-Type': 'application/json' } }),
+  recordStatus: () => call<{ recording: boolean; events: number; steps?: unknown[] }>('/record'),
+  recordStart: () => call<{ recording: boolean }>('/record/start', { method: 'POST' }),
+  recordStop: () => call<{ steps: unknown[] }>('/record/stop', { method: 'POST' }),
   fileUrl: (runId: string, name: string) => `/api/runs/${enc(runId)}/files/${enc(name)}`,
   /** Run events over SSE. EventSource cannot send headers, so the stream is read with fetch instead. */
   async events(runId: string, onEvent: (kind: string, data: unknown) => void, signal: AbortSignal) {

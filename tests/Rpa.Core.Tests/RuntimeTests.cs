@@ -57,6 +57,8 @@ public class FlowRunnerTests
         public int Launch(string path, string? arguments, string? workingDirectory) { Launched.Add(path); OnLaunch?.Invoke(path); return 42; }
         public void Activate(nint windowHandle) => Activated.Add(windowHandle);
         public void Close(nint windowHandle) => Open.RemoveAll(w => w.Handle == windowHandle);
+        public List<string> Pressed { get; } = [];
+        public void PressKeys(IReadOnlyList<KeyChord> chords) => Pressed.AddRange(chords.Select(c => c.Text));
         public List<string> Screenshots { get; } = [];
         public void Screenshot(string path) { Screenshots.Add(path); File.WriteAllBytes(path, []); }
     }
@@ -120,6 +122,7 @@ public class FlowRunnerTests
           "then": [ { "type": "set", "name": "result", "value": "ok:${status}" } ],
           "else": [ { "type": "set", "name": "result", "value": "bad" } ] },
         { "type": "assert", "condition": "${result} startsWith ok" },
+        { "type": "press", "keys": "Ctrl+S Enter", "window": { "title": "RPA Fixture*" } },
         { "type": "log", "message": "done ${result}" },
         { "type": "close", "window": { "title": "RPA Fixture*" } }
       ]
@@ -138,6 +141,7 @@ public class FlowRunnerTests
         Assert.All(_desktop.Activated, h => Assert.Equal(7, h));
         Assert.Contains(_log, l => l.Contains("> done ok:"));
         Assert.Empty(_desktop.Open);   // closed
+        Assert.Equal(["Ctrl+S", "Enter"], _desktop.Pressed);
     }
 
     [Fact]

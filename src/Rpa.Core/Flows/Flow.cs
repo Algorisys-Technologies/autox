@@ -50,6 +50,7 @@ public sealed record Flow
 [JsonDerivedType(typeof(LogStep), "log")]
 [JsonDerivedType(typeof(AssertStep), "assert")]
 [JsonDerivedType(typeof(CloseStep), "close")]
+[JsonDerivedType(typeof(PressStep), "press")]
 public abstract record FlowStep
 {
     /// <summary>Optional label shown in Studio and logs.</summary>
@@ -131,4 +132,14 @@ public sealed record AssertStep : FlowStep
 public sealed record CloseStep : FlowStep
 {
     public required WindowMatch Window { get; init; }
+}
+
+/// <summary>
+/// Presses keys in the foreground window, e.g. <c>"Enter"</c>, <c>"Ctrl+S"</c>, <c>"Tab Tab Enter"</c>.
+/// With <see cref="Window"/>, that window is brought to the foreground first.
+/// </summary>
+public sealed record PressStep : FlowStep
+{
+    public required string Keys { get; init; }
+    public WindowMatch? Window { get; init; }
 }

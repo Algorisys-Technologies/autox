@@ -78,6 +78,11 @@ public sealed partial class Win32Desktop : IDesktop
 
     public void Close(nint windowHandle) => PostMessage(windowHandle, WM_CLOSE, 0, 0);
 
+    public void PressKeys(IReadOnlyList<KeyChord> chords)
+    {
+        foreach (var c in chords) Input.Press(c);
+    }
+
     /// <summary>PNG of the whole virtual screen (all monitors). Needs an unlocked interactive desktop.</summary>
     public void Screenshot(string path)
     {

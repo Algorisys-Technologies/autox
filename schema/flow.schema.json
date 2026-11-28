@@ -527,6 +527,62 @@
             "required": [
               "window"
             ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "press"
+              },
+              "keys": {
+                "type": "string"
+              },
+              "window": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "class": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "keys"
+            ]
           }
         ]
       }

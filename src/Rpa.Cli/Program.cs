@@ -156,6 +156,42 @@ studio.SetAction(async (pr, ct) =>
 });
 root.Subcommands.Add(studio);
 
+// rpa record [--out file.flow.json] [--name n] [--launch app.exe]
+var recOutOpt = new Option<FileInfo?>("--out") { Description = "Flow file to write. Default: <name>.flow.json in the current folder." };
+var recNameOpt = new Option<string>("--name") { Description = "Flow name.", DefaultValueFactory = _ => $"recorded-{DateTime.Now:yyyyMMdd-HHmmss}" };
+var recLaunchOpt = new Option<string?>("--launch") { Description = "Start this program first and record a launch step for it." };
+var recordCmd = new Command("record", "Record clicks and typing into a flow. Press Pause (or Ctrl+C here) to stop.") { recOutOpt, recNameOpt, recLaunchOpt };
+recordCmd.SetAction(pr =>
+{
+    var name = pr.GetValue(recNameOpt)!;
+    var output = pr.GetValue(recOutOpt) ?? new FileInfo(Path.Combine(Environment.CurrentDirectory, $"{name}.flow.json"));
+    var launch = pr.GetValue(recLaunchOpt);
+    if (launch is not null)
+    {
+        new Win32Desktop().Launch(launch, null, null);
+        Thread.Sleep(1000);
+    }
+
+    using var stop = new ManualResetEventSlim();
+    using var recorder = new Recorder(new ElementPicker(registry), Console.WriteLine);
+    recorder.StopRequested += stop.Set;
+    ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; stop.Set(); };
+    Console.CancelKeyPress += onCancel;
+    recorder.Start();
+    Console.WriteLine("Switch to the app and work as usual. Clicks are replayed after a short pause while each element is captured.");
+    stop.Wait();
+    Console.CancelKeyPress -= onCancel;
+    var events = recorder.Stop();
+
+    var steps = RecordingBuilder.Build(events);
+    if (launch is not null) steps.Insert(0, new LaunchStep { Label = "Start the app", Path = Path.GetFullPath(launch) });
+    var flow = new Flow { Name = name, Steps = steps };
+    File.WriteAllText(output.FullName, flow.ToJson());
+    Console.WriteLine($"Recorded {events.Count} events as {steps.Count} steps: {output.FullName}");
+    return steps.Count > 0 ? 0 : 2;
+});
+root.Subcommands.Add(recordCmd);
+
 // rpa validate flow.json
 var flowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };
 var validate = new Command("validate", "Parse and validate a flow without running it.") { flowArg };

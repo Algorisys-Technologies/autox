@@ -32,6 +32,7 @@ Add `"$schema": "../schema/flow.schema.json"` (adjust the path) to get completio
 | `log` | `message` | Writes a line to the run log. |
 | `assert` | `condition`, `message` | Fails the flow when the condition is false. |
 | `close` | `window` | Sends WM_CLOSE to every matching window. |
+| `press` | `keys`, `window` | Presses keys in the foreground window: `"Enter"`, `"Ctrl+S"`, `"Tab Tab Enter"`. With `window`, activates it first. Modifiers: `Ctrl`, `Shift`, `Alt`, `Win`. |
 
 Every step also takes `label` (shown in logs and results), `timeout` (`"00:00:10"`, the default for
 element lookups) and `continueOnError`.
@@ -66,6 +67,11 @@ the robot tries the paths in order until one finds the element:
 - **Properties:** `role`, `name`, `id` (automation id), `class`, `text`, plus driver extras:
   `ctrlId` (win32, msaa), `defaultAction`, `state` (msaa), `framework` (uia), `raw` (gdihook).
 - **Step options:** `scope` is `children` (default) or `descendants`. `index` picks the n-th match (0-based).
+
+**Record instead of writing.** Run `rpa record --launch C:\path\app.exe`, or use the Record tab in
+Studio, then work in the app. Press **Pause** to stop. Each click is replayed after a short delay while
+the robot captures the element. Typing into a field becomes one `typeText`, and Enter, Tab and shortcuts
+become `press` steps. Drags are replayed but not recorded.
 
 **Do not write selectors by hand.** Hover over an element and run `rpa pick`. It prints a selector
 with a verified path for every driver that can see the element. To see everything a driver sees in

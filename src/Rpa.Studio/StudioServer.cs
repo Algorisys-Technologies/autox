@@ -45,6 +45,9 @@ public sealed class StudioServer
     private readonly StudioOptions _o;
     private readonly string _workspace;
     private readonly RunManager _runs;
+    private readonly Lock _recordLock = new();
+    private Recorder? _recorder;
+    private List<FlowStep>? _recorded;
 
     public StudioServer(StudioOptions options)
     {
@@ -204,6 +207,41 @@ public sealed class StudioServer
             });
         });
 
+        // ---- record (one recorder; Pause in any app stops it too)
+        api.MapGet("/record", () =>
+        {
+            lock (_recordLock)
+                return Results.Ok(new
+                {
+                    recording = _recorder?.IsRecording ?? false,
+                    events = _recorder?.Events.Count ?? 0,
+                    steps = _recorded is null ? (JsonElement?)null : JsonDocument.Parse(JsonSerializer.Serialize(_recorded, Flow.Json)).RootElement,
+                });
+        });
+        api.MapPost("/record/start", () =>
+        {
+            lock (_recordLock)
+            {
+                if (_recorder?.IsRecording == true) return Results.Conflict(new { error = "Already recording." });
+                _recorder?.Dispose();
+                _recorded = null;
+                _recorder = new Recorder(new ElementPicker(_o.Registry));
+                var rec = _recorder;
+                rec.StopRequested += () => StopRecording(rec);
+                rec.Start();
+                return Results.Ok(new { recording = true });
+            }
+        });
+        api.MapPost("/record/stop", () =>
+        {
+            Recorder? rec;
+            lock (_recordLock) rec = _recorder;
+            if (rec is null) return Results.NotFound(new { error = "Not recording." });
+            StopRecording(rec);
+            lock (_recordLock)
+                return Results.Ok(new { steps = JsonDocument.Parse(JsonSerializer.Serialize(_recorded ?? [], Flow.Json)).RootElement });
+        });
+
         api.MapPost("/pick", async (PickRequest p) =>
         {
             int x, y;
@@ -226,6 +264,13 @@ public sealed class StudioServer
                 reports = r.Reports.Select(rep => new { rep.Driver, rep.Role, rep.Name, bounds = rep.Bounds.ToString(), rep.Verified, rep.Error }),
             });
         });
+    }
+
+    private void StopRecording(Recorder rec)
+    {
+        var events = rec.Stop();   // idempotent; may run on the Pause-key callback thread
+        lock (_recordLock)
+            if (ReferenceEquals(rec, _recorder) && _recorded is null) _recorded = RecordingBuilder.Build(events);
     }
 
     /// <summary>Workspace-relative *.flow.json path, or null when it would leave the workspace.</summary>

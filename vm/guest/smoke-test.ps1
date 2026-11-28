@@ -84,6 +84,74 @@ foreach ($run in @(
 }
 Get-Process fixture-* -ErrorAction SilentlyContinue | Stop-Process -Force
 
+# Recorder end to end: input from this script is "user" input (the recorder ignores only the robot's own,
+# tagged input). Record a session, check the steps, then replay the recorded flow on a fresh fixture.
+Add-Type -Namespace Smoke -Name User -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+[DllImport("user32.dll")] public static extern void mouse_event(uint flags, int dx, int dy, uint data, System.UIntPtr extra);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, System.UIntPtr extra);
+public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(80); mouse_event(2, 0, 0, 0, System.UIntPtr.Zero); mouse_event(4, 0, 0, 0, System.UIntPtr.Zero); }
+public static void Key(byte vk) { keybd_event(vk, 0, 0, System.UIntPtr.Zero); keybd_event(vk, 0, 2, System.UIntPtr.Zero); }
+'@
+Add-Type -AssemblyName System.Windows.Forms
+
+function Bounds([string] $json, [scriptblock] $where) {
+    # Center of the first element in an `rpa inspect --json` tree that matches $where.
+    $stack = [System.Collections.Stack]::new(); $stack.Push(($json | ConvertFrom-Json))
+    while ($stack.Count) {
+        $n = $stack.Pop()
+        if (& $where $n) {
+            $m = [regex]::Match($n.Bounds, '\[(-?\d+),(-?\d+) (\d+)x(\d+)\]')
+            return @([int]$m.Groups[1].Value + [int]$m.Groups[3].Value / 2, [int]$m.Groups[2].Value + [int]$m.Groups[4].Value / 2)
+        }
+        foreach ($c in $n.Children) { $stack.Push($c) }
+    }
+    throw 'element not found in inspect output'
+}
+
+$recFlow = Join-Path $Root 'runs\recorded-smoke.flow.json'
+New-Item -ItemType Directory -Force (Split-Path $recFlow) | Out-Null
+Remove-Item $recFlow -ErrorAction SilentlyContinue
+$recOut = Join-Path $env:TEMP 'rpa-record-smoke.out'
+$rec = Start-Process $rpa -ArgumentList @('record', '--name', 'recorded-smoke', '--out', $recFlow, '--launch', (Join-Path $fx 'fixture-win32-x64.exe')) `
+    -RedirectStandardOutput $recOut -PassThru -WindowStyle Minimized
+try {
+    Start-Sleep -Seconds 3
+    $title = 'RPA Fixture - Win32 (x64)'
+    $w32json = Rpa @('inspect', '--title', $title, '--driver', 'win32', '--json')
+    $first = Bounds $w32json { param($n) $n.Extra.ctrlId -eq '101' }
+    $gdijson = Rpa @('inspect', '--title', $title, '--driver', 'gdihook', '--json')
+    $save = Bounds $gdijson { param($n) $n.Name -eq 'Save' }
+
+    [Smoke.User]::Click($first[0], $first[1]); Start-Sleep -Milliseconds 1500
+    [System.Windows.Forms.SendKeys]::SendWait('Grace'); Start-Sleep -Milliseconds 500
+    [Smoke.User]::Key(0x09); Start-Sleep -Milliseconds 500          # Tab to the last-name edit
+    [System.Windows.Forms.SendKeys]::SendWait('Hopper'); Start-Sleep -Milliseconds 500
+    [Smoke.User]::Click($save[0], $save[1]); Start-Sleep -Milliseconds 2500
+    [Smoke.User]::Key(0x13)                                          # Pause stops recording
+    if (-not $rec.WaitForExit(20000)) { $rec.Kill() }
+    Write-Host (Get-Content $recOut -Raw)
+
+    Check 'record writes a flow' { Test-Path $recFlow }
+    $recorded = Get-Content $recFlow -Raw | ConvertFrom-Json
+    $types = ($recorded.steps | ForEach-Object { $_.type }) -join ','
+    Check "recorded steps are launch,typeText,press,typeText,click (got $types)" { $types -eq 'launch,typeText,press,typeText,click' }
+    Check 'recorded typing is merged per field' { $recorded.steps[1].text -eq 'Grace' -and $recorded.steps[3].text -eq 'Hopper' }
+    Check 'recorded click on the painted Save uses gdihook' { ($recorded.steps[4].target.paths | ForEach-Object { $_.driver }) -contains 'gdihook' }
+}
+finally {
+    if (-not $rec.HasExited) { $rec.Kill() }
+    Get-Process fixture-* -ErrorAction SilentlyContinue | Stop-Process -Force
+}
+if (Test-Path $recFlow) {
+    $o = Rpa @('run', $recFlow)
+    Write-Host $o
+    Check 'recorded flow replays' { $o -match 'PASSED' }
+    $after = Rpa @('inspect', '--title', 'RPA Fixture - Win32 (x64)', '--driver', 'gdihook')
+    Check 'replay saved the recorded names' { $after -match 'Status: saved Grace Hopper' }
+    Get-Process fixture-* -ErrorAction SilentlyContinue | Stop-Process -Force
+}
+
 # Studio server: token required, API answers, UI served.
 $studioOut = Join-Path $env:TEMP 'rpa-studio-smoke.out'
 $studio = Start-Process $rpa -ArgumentList @('studio', '--no-browser', '--port', '5171', '--workspace', (Join-Path $Root 'samples')) `

@@ -15,7 +15,7 @@ const NEW_FLOW = (name: string) => `{
 }
 `;
 
-type Tab = 'run' | 'pick' | 'inspect';
+type Tab = 'run' | 'record' | 'pick' | 'inspect';
 
 export function App() {
   const [info, setInfo] = useState<Info>();
@@ -121,11 +121,17 @@ export function App() {
 
       <section className="side">
         <nav className="tabs">
-          {(['run', 'pick', 'inspect'] as Tab[]).map(t => (
+          {(['run', 'record', 'pick', 'inspect'] as Tab[]).map(t => (
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t}</button>
           ))}
         </nav>
         {tab === 'run' && <RunPanel file={file} dirty={dirty} save={save} />}
+        {tab === 'record' && <RecordPanel insert={s => editor.current?.insert(s)} canInsert={!!file}
+          saveAs={async (name, steps) => {
+            const f = `${name}.flow.json`;
+            const text = JSON.stringify({ $schema: '../schema/flow.schema.json', name, variables: {}, steps }, null, 2) + '\n';
+            try { await api.saveFlow(f, text); await refreshFlows(); await open(f); } catch (e) { setError(String((e as Error).message)); }
+          }} />}
         {tab === 'pick' && <PickPanel insert={s => editor.current?.insert(s)} canInsert={!!file} />}
         {tab === 'inspect' && <InspectPanel drivers={info?.drivers ?? []} insert={s => editor.current?.insert(s)} canInsert={!!file} />}
       </section>
@@ -213,6 +219,68 @@ function RunPanel({ file, dirty, save }: { file?: string; dirty: boolean; save()
         <summary>Log ({log.length})</summary>
         <pre className="log">{log.join('\n')}</pre>
       </details>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------------ record
+
+function RecordPanel({ insert, canInsert, saveAs }: {
+  insert(s: string): void; canInsert: boolean; saveAs(name: string, steps: unknown[]): Promise<void>;
+}) {
+  const [recording, setRecording] = useState(false);
+  const [events, setEvents] = useState(0);
+  const [steps, setSteps] = useState<unknown[]>();
+  const [err, setErr] = useState<string>();
+
+  // While recording, poll: the Pause key in any app also stops it.
+  useEffect(() => {
+    if (!recording) return;
+    const t = setInterval(async () => {
+      try {
+        const s = await api.recordStatus();
+        setEvents(s.events);
+        if (!s.recording) { setRecording(false); setSteps(s.steps ?? []); }
+      } catch (e) { setErr(String((e as Error).message)); }
+    }, 1000);
+    return () => clearInterval(t);
+  }, [recording]);
+
+  const start = async () => {
+    setErr(undefined); setSteps(undefined); setEvents(0);
+    try { await api.recordStart(); setRecording(true); } catch (e) { setErr(String((e as Error).message)); }
+  };
+  const stop = async () => {
+    try { const r = await api.recordStop(); setRecording(false); setSteps(r.steps); } catch (e) { setErr(String((e as Error).message)); }
+  };
+  const stepsText = steps ? steps.map(s => JSON.stringify(s, null, 2)).join(',\n') : '';
+
+  return (
+    <div className="panel">
+      <p className="muted">
+        Start, then switch to the app and work as usual. Each click is replayed after a short pause while the
+        element is captured. Press <b>Pause</b> in any app, or Stop here, to finish.
+      </p>
+      <div className="row">
+        {!recording
+          ? <button className="primary" onClick={start}>● Record</button>
+          : <button className="primary" onClick={stop}>■ Stop</button>}
+        {recording && <span className="bad">recording… {events} events</span>}
+      </div>
+      {err && <div className="banner bad">{err}</div>}
+      {steps && (
+        <>
+          <p className="muted small">{steps.length} steps recorded.</p>
+          <pre className="code">{stepsText || '(nothing recorded)'}</pre>
+          <div className="row">
+            <button onClick={() => insert(stepsText)} disabled={!canInsert || !steps.length} title="Insert inside a steps array">Insert at cursor</button>
+            <button disabled={!steps.length} onClick={() => {
+              const name = prompt('Save as new flow named:', `recorded-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}`)?.trim();
+              if (name && /^[\w-]+$/.test(name)) saveAs(name, steps);
+            }}>Save as new flow</button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

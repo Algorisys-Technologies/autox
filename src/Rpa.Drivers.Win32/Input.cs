@@ -41,6 +41,28 @@ public static partial class Input
         }
     }
 
+    /// <summary>Press at one point, move, release at another.</summary>
+    public static void Drag(int x1, int y1, int x2, int y2, MouseButton button = MouseButton.Left)
+    {
+        var (down, up) = button switch
+        {
+            MouseButton.Right => (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+            MouseButton.Middle => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+            _ => (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+        };
+        SetCursorPos(x1, y1);
+        Thread.Sleep(EventDelay);
+        Send(Mouse(down));
+        for (var i = 1; i <= 10; i++)
+        {
+            SetCursorPos(x1 + (x2 - x1) * i / 10, y1 + (y2 - y1) * i / 10);
+            Send(Mouse(MOUSEEVENTF_MOVE));
+            Thread.Sleep(EventDelay);
+        }
+        Send(Mouse(up));
+        Thread.Sleep(EventDelay);
+    }
+
     public static void Click(Rect bounds, MouseButton button = MouseButton.Left, bool doubleClick = false)
     {
         if (bounds.IsEmpty) throw new InvalidOperationException("Element has no on-screen bounds to click.");
@@ -81,6 +103,12 @@ public static partial class Input
         foreach (var k in keys.Reverse()) { Send(VirtualKey(k, true)); Thread.Sleep(EventDelay); }
     }
 
+    /// <summary>Marker in dwExtraInfo of every event the robot sends, so the recorder can tell them from the user's.</summary>
+    public const nint RobotInputTag = 0x52504121;   // "RPA!"
+
+    /// <summary>Presses one chord: modifiers down, key down/up, modifiers up.</summary>
+    public static void Press(Rpa.Core.Runtime.KeyChord chord) => Chord([.. chord.Modifiers, chord.Key]);
+
     public static void SelectAllAndDelete()
     {
         Chord(VK_CONTROL, VK_A);
@@ -96,11 +124,11 @@ public static partial class Input
                 "Input is blocked when the desktop is locked or when the target runs elevated and the robot does not (UIPI).");
     }
 
-    private static INPUT Mouse(uint flags) => new() { type = INPUT_MOUSE, u = new() { mi = new() { dwFlags = flags } } };
+    private static INPUT Mouse(uint flags) => new() { type = INPUT_MOUSE, u = new() { mi = new() { dwFlags = flags, dwExtraInfo = RobotInputTag } } };
     private static INPUT Unicode(char c, bool up) =>
-        new() { type = INPUT_KEYBOARD, u = new() { ki = new() { wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0) } } };
+        new() { type = INPUT_KEYBOARD, u = new() { ki = new() { wScan = c, dwFlags = KEYEVENTF_UNICODE | (up ? KEYEVENTF_KEYUP : 0), dwExtraInfo = RobotInputTag } } };
     private static INPUT VirtualKey(ushort vk, bool up) =>
-        new() { type = INPUT_KEYBOARD, u = new() { ki = new() { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0 } } };
+        new() { type = INPUT_KEYBOARD, u = new() { ki = new() { wVk = vk, dwFlags = up ? KEYEVENTF_KEYUP : 0, dwExtraInfo = RobotInputTag } } };
 
     [StructLayout(LayoutKind.Sequential)]
     private struct INPUT { public uint type; public InputUnion u; }
