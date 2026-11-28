@@ -17,7 +17,7 @@ each driver, and the robot tries them in order.
 | `msaa` (IAccessible) | 20 | MFC, ActiveX, Delphi | tree read + actions (accDoDefaultAction, accValue, accSelect): done |
 | `win32` (HWND) | 30 | Any windowed control: ThunderRT6*, TEdit, MFC | tree read + actions (WM_SETTEXT, real click, typing): done |
 | `gdihook` (injected DLL) | 40 | Windowless and owner-drawn text in any GDI app | done: hooks, text map, injector, pipe, driver, flows (VM verification pending) |
-| `vision` (OpenCV + OCR) | 50 | Anything else, e.g. Citrix or canvases | Phase 4 |
+| `vision` (Windows OCR) | 50 | Anything else, e.g. Citrix, canvases, DirectWrite text | OCR text elements done (VM verification pending); image templates later |
 | Java Access Bridge, SAP GUI, Playwright | n/a | Plugins | Later |
 
 ## Stack
@@ -34,7 +34,7 @@ each driver, and the robot tries them in order.
 | **1. Driver core** (code done; VM verification left) | Actions (SendInput, Invoke/Value patterns, BM_CLICK, WM_SETTEXT), MSAA driver, window matching, waits and retries, flow interpreter, `${var}` expressions | `rpa run` fills and saves the customer form in the WinForms and Win32 fixtures |
 | **2. GDI hook driver** (code done; VM verification left) | Injector (SetWindowsHookEx / CreateRemoteThread, matched to target arch), more APIs (A/W variants, DrawTextEx, PolyTextOut), DC-to-window coordinates, memory DCs, named-pipe text map, text-run elements | Read and click the painted Save, grid cells and status in the Win32 fixture (x86 + x64) and a Lazarus fixture |
 | **3. Studio + recorder** (code done: Studio, pick, inspect, recorder; visual flow editor later; VM verification left) | Element picker with highlight overlay, selector generation across drivers, React Flow editor, step debugger | Record and replay on every fixture |
-| 4. Vision + plugins | OCR and template matching, Java Access Bridge, browser, Office | |
+| **4. Vision + plugins** (OCR driver done; templates, Java Access Bridge, browser, Office later) | OCR and template matching, Java Access Bridge, browser, Office | |
 | 5. Orchestrator | Robot registry, queues, schedules, credential vault, run history | |
 
 ## Known risks

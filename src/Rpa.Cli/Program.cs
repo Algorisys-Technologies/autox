@@ -14,7 +14,7 @@ using var uia3 = new UiaDriver(UiaVersion.Uia3);
 var gdihook = new GdiHookDriver();
 using var uia2 = new UiaDriver(UiaVersion.Uia2);
 var registry = new DriverRegistry()
-    .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook);
+    .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
 
 var root = new RootCommand("rpa - desktop automation robot");
 

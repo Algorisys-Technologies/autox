@@ -66,6 +66,7 @@ the robot tries the paths in order until one finds the element:
 - **Match values** are exact and case-insensitive. `*` and `?` are wildcards, and `re:` starts a regular expression (`"re:^INV\\d+$"`).
 - **Properties:** `role`, `name`, `id` (automation id), `class`, `text`, plus driver extras:
   `ctrlId` (win32, msaa), `defaultAction`, `state` (msaa), `framework` (uia), `raw` (gdihook).
+  `vision` elements have `role` `text` and `text`/`name` from OCR.
 - **Step options:** `scope` is `children` (default) or `descendants`. `index` picks the n-th match (0-based).
 
 **Record instead of writing.** Run `rpa record --launch C:\path\app.exe`, or use the Record tab in
@@ -85,6 +86,7 @@ a window, run `rpa inspect --title "Customer*" --driver msaa`.
 | `msaa` | MFC, ActiveX/OCX controls (VB6), Delphi | Default actions ("Press", "Check"), `accValue`. |
 | `win32` | Any control with its own window (`ThunderRT6TextBox`, `Edit`, `Button`) | Text through WM_SETTEXT, no focus needed. Stable `ctrlId`. |
 | `gdihook` | Text with **no window**: VB6 labels, painted buttons, owner-drawn grids | Injects a DLL into the app on first use. Actions are real mouse clicks and keystrokes. |
+| `vision` | Text no other driver can see: DirectWrite/GDI+ text, Citrix/RDP, canvases | OCR built into Windows (installed OCR languages). Slow, and characters can be misread, so match with patterns (`re:`, `*`). |
 
 Put the most precise driver first and keep a second path as a fallback. For a VB6 form, a good order
 is usually `msaa`, then `win32`, then `gdihook` for labels and painted controls.

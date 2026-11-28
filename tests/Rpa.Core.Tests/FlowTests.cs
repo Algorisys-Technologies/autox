@@ -20,7 +20,7 @@ public class FlowTests
     [Fact]
     public void All_samples_parse_and_reference_known_drivers()
     {
-        var known = new HashSet<string> { "uia", "uia2", "msaa", "win32", "gdihook" };
+        var known = new HashSet<string> { "uia", "uia2", "msaa", "win32", "gdihook", "vision" };
         var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "samples"), "*.flow.json");
         Assert.True(files.Length >= 3);
         foreach (var f in files)

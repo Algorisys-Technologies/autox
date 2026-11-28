@@ -1,0 +1,22 @@
+{
+  "$schema": "../schema/flow.schema.json",
+  "name": "vision-winforms",
+  "steps": [
+    { "type": "launch", "path": "../fixtures/fixture-winforms.exe" },
+    { "type": "wait", "for": { "window": { "title": "RPA Fixture - WinForms" }, "paths": [{ "driver": "uia" }] } },
+
+    { "type": "getText", "label": "OCR reads painted text", "into": "total",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "vision", "steps": [{ "match": { "text": "re:^Painted total" } }] }] } },
+    { "type": "assert", "condition": "${total} matches '505[.,]75'", "message": "OCR read '${total}'" },
+
+    { "type": "click", "label": "Click painted text found by OCR",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "vision", "steps": [{ "match": { "text": "re:Approve" } }] }] } },
+    { "type": "getText", "into": "status", "target": { "window": { "title": "RPA Fixture - WinForms" },
+      "paths": [{ "driver": "uia", "steps": [{ "scope": "descendants", "match": { "id": "lblStatus" } }] }] } },
+    { "type": "assert", "condition": "${status} == 'Status: painted panel clicked'", "message": "Status: ${status}" },
+
+    { "type": "close", "window": { "title": "RPA Fixture - WinForms" } }
+  ]
+}

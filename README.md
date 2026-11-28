@@ -13,6 +13,7 @@ src/Rpa.Drivers.Uia      UI Automation through FlaUI (uia = UIA3, uia2 = UIA2)
 src/Rpa.Drivers.Win32    HWND tree, classes, WM_GETTEXT, process architecture
 src/Rpa.Drivers.Msaa     IAccessible: default actions, accValue, focus
 src/Rpa.Drivers.GdiHook  injects the hook, reads its text map over a named pipe, painted text as elements
+src/Rpa.Drivers.Vision   OCR (Windows.Media.Ocr) over a window capture: last-resort text elements
 src/Rpa.Cli              rpa.exe: drivers | windows | inspect | hook | pick | record | validate | run | studio
 src/Rpa.Studio           local API for Studio (127.0.0.1 + per-session token)
 studio/                  Studio web UI: React + CodeMirror (flows, editor, run, record, pick, inspect)

@@ -10,6 +10,8 @@ public sealed class ElementPicker(DriverRegistry registry)
     private static readonly HashSet<string> Containers = ["pane", "window", "client", "group", "dialog"];
 
     public const string GdiHookDriverName = "gdihook";
+    public const string VisionDriverName = "vision";
+    private static readonly HashSet<string> Fallbacks = [GdiHookDriverName, VisionDriverName];
 
     public sealed record DriverReport(string Driver, string? Role, string? Name, Rect Bounds, bool Verified, string? Error);
 
@@ -55,9 +57,13 @@ public sealed class ElementPicker(DriverRegistry registry)
             }
         }
 
-        foreach (var d in registry.All.Where(d => d.Name != GdiHookDriverName).OrderBy(d => d.Priority)) Try(d);
+        // Precise drivers first. Then the fallbacks, only while nothing specific was found:
+        // the GDI hook (injects into the app), then OCR (slow and approximate).
+        foreach (var d in registry.All.Where(d => !Fallbacks.Contains(d.Name)).OrderBy(d => d.Priority)) Try(d);
         var gdi = registry.All.FirstOrDefault(d => d.Name == GdiHookDriverName);
         if (gdi is not null && (alwaysGdiHook || !foundControl)) Try(gdi);
+        var vision = registry.All.FirstOrDefault(d => d.Name == VisionDriverName);
+        if (vision is not null && !foundControl) Try(vision);
 
         var pid = Win32Window.ProcessId(hwnd);
         var selector = new Selector
