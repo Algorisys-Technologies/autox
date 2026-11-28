@@ -17,6 +17,7 @@ function Check([string] $name, [scriptblock] $test) {
 }
 
 function Rpa([string[]] $argv) { (& $rpa @argv 2>&1 | Out-String) }
+function RpaJson([string[]] $argv) { (& $rpa @argv 2>$null | Out-String) }   # stdout only: inspect writes notes to stderr
 
 $procs = @()
 try {
@@ -103,7 +104,8 @@ function Bounds([string] $json, [scriptblock] $where) {
         $n = $stack.Pop()
         if (& $where $n) {
             $m = [regex]::Match($n.Bounds, '\[(-?\d+),(-?\d+) (\d+)x(\d+)\]')
-            return @([int]$m.Groups[1].Value + [int]$m.Groups[3].Value / 2, [int]$m.Groups[2].Value + [int]$m.Groups[4].Value / 2)
+            # Parenthesize each item: in PowerShell the comma binds tighter than + and /.
+            return @(([int]$m.Groups[1].Value + [int]([int]$m.Groups[3].Value / 2)), ([int]$m.Groups[2].Value + [int]([int]$m.Groups[4].Value / 2)))
         }
         foreach ($c in $n.Children) { $stack.Push($c) }
     }
@@ -119,9 +121,9 @@ $rec = Start-Process $rpa -ArgumentList @('record', '--name', 'recorded-smoke', 
 try {
     Start-Sleep -Seconds 3
     $title = 'RPA Fixture - Win32 (x64)'
-    $w32json = Rpa @('inspect', '--title', $title, '--driver', 'win32', '--json')
+    $w32json = RpaJson @('inspect', '--title', $title, '--driver', 'win32', '--json')
     $first = Bounds $w32json { param($n) $n.Extra.ctrlId -eq '101' }
-    $gdijson = Rpa @('inspect', '--title', $title, '--driver', 'gdihook', '--json')
+    $gdijson = RpaJson @('inspect', '--title', $title, '--driver', 'gdihook', '--json')
     $save = Bounds $gdijson { param($n) $n.Name -eq 'Save' }
 
     [Smoke.User]::Click($first[0], $first[1]); Start-Sleep -Milliseconds 1500
