@@ -7,6 +7,7 @@
 #   out/studio/      Studio web UI (served by `rpa studio`)
 #   out/orchestrator/ rpa-orchestrator (framework-dependent, runs on Linux or Windows: dotnet rpa-orchestrator.dll)
 #   out/vm/          guest-side PowerShell scripts
+#   out/services.ps1 start/stop Studio and the orchestrator on Windows
 #   out/samples/     sample flows
 #
 # Usage: scripts/build.sh [--skip-tests] [--skip-native] [--skip-studio] [--self-contained]
@@ -62,6 +63,7 @@ if [[ $SKIP_STUDIO == 0 ]]; then
 fi
 
 cp -r vm/guest out/vm
+cp scripts/services.ps1 out/
 cp -r samples out/samples
 cp -r schema out/schema
 echo "== done"; find out -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dll' -o -name '*.ps1' \) ! -path 'out/rpa/*' -printf '%p\n'; echo "out/rpa/rpa.exe"

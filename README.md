@@ -48,6 +48,18 @@ vm/run.sh smoke                    # Phase 0 smoke test on the VM's desktop
 vm/run.sh 'C:\rpa\rpa\rpa.exe windows'
 ```
 
+Start and stop the servers:
+
+```bash
+scripts/services.sh start|stop|restart|status [orchestrator|studio|all]   # Linux: orchestrator + Studio preview (fake data)
+```
+```powershell
+.\services.ps1 start|stop|restart|status [orchestrator|studio|all]       # Windows (in C:\rpa or scripts\): orchestrator + real Studio
+```
+
+On Linux, `studio` is a UI preview with canned data (`scripts/studio-preview.mjs`), because `rpa studio` drives the
+Windows desktop. Logs, pid files and orchestrator data go to `~/.local/share/rpa` (Linux) or `%LOCALAPPDATA%\rpa` (Windows).
+
 `vm/run.sh` runs commands through a scheduled task on the *interactive* desktop. A plain SSH
 session can't see desktop windows.
 

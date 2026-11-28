@@ -13,8 +13,11 @@ rpa-orchestrator  <-- HTTPS -->  rpa agent (robot 1, Windows desktop)
 ## Run the server
 
 ```bash
-dotnet out/orchestrator/rpa-orchestrator.dll --urls http://0.0.0.0:5180 --Orchestrator:DataDir=/var/lib/rpa
+dotnet out/orchestrator/rpa-orchestrator.dll --contentRoot out/orchestrator --urls http://0.0.0.0:5180 --Orchestrator:DataDir=/var/lib/rpa
 ```
+
+`--contentRoot` points at the folder that holds `wwwroot`. Without it, the web console returns 404 unless you start
+the server from that folder. For local use, `scripts/services.sh` (Linux) and `services.ps1` (Windows) do this for you.
 
 - On first start it prints an **admin token** once. Only its hash is stored. Alternatively, set
   `Orchestrator:AdminToken` yourself (configuration or the `Orchestrator__AdminToken` environment variable).
