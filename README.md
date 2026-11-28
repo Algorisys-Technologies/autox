@@ -55,4 +55,6 @@ rpa run flow.json [--var name=value ...]             # execute; exit code 0 = pa
 
 Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `if`, `loop`, `set`, `log`, `assert`, `close`.
 Text supports `${var}`; conditions support `== != > >= < <= contains startsWith matches && || !`.
-See `samples/` for working flows against the fixtures.
+See `samples/` for working flows against the fixtures. Add `"$schema": "../schema/flow.schema.json"`
+to a flow file for completion and validation in VS Code and other editors. The schema is generated from
+the C# types; after changing them, regenerate it with `UPDATE_SCHEMA=1 dotnet test --project tests/Rpa.Core.Tests`.

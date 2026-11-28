@@ -1,4 +1,5 @@
 {
+  "$schema": "../schema/flow.schema.json",
   "name": "gdihook-fixture",
   "variables": { "first": "Ada", "last": "Lovelace", "arch": "x86" },
   "steps": [

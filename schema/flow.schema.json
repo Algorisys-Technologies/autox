@@ -1,0 +1,538 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "rpa flow",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "pattern": "^-?(?:0|[1-9]\\d*)$"
+    },
+    "variables": {
+      "type": "object"
+    },
+    "steps": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "anyOf": [
+          {
+            "properties": {
+              "type": {
+                "const": "launch"
+              },
+              "path": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "workingDirectory": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "path"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "click"
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "window": {
+                    "type": "object",
+                    "properties": {
+                      "process": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "title": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "class": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    }
+                  },
+                  "paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "driver": {
+                          "type": "string"
+                        },
+                        "steps": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "match": {
+                                "type": "object",
+                                "additionalProperties": {
+                                  "type": "string"
+                                }
+                              },
+                              "index": {
+                                "type": [
+                                  "string",
+                                  "integer",
+                                  "null"
+                                ],
+                                "pattern": "^-?(?:0|[1-9]\\d*)$"
+                              },
+                              "scope": {
+                                "enum": [
+                                  "children",
+                                  "descendants"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "required": [
+                        "driver"
+                      ]
+                    }
+                  }
+                }
+              },
+              "double": {
+                "type": "boolean"
+              },
+              "button": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "target"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "typeText"
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "window": {
+                    "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/window"
+                  },
+                  "paths": {
+                    "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/paths"
+                  }
+                }
+              },
+              "text": {
+                "type": "string"
+              },
+              "clearFirst": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "target",
+              "text"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "getText"
+              },
+              "target": {
+                "type": "object",
+                "properties": {
+                  "window": {
+                    "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/window"
+                  },
+                  "paths": {
+                    "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/paths"
+                  }
+                }
+              },
+              "into": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "target",
+              "into"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "wait"
+              },
+              "for": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "window": {
+                    "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/window"
+                  },
+                  "paths": {
+                    "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/paths"
+                  }
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "if"
+              },
+              "condition": {
+                "type": "string"
+              },
+              "then": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "else": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "condition"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "loop"
+              },
+              "over": {
+                "type": "string"
+              },
+              "as": {
+                "type": "string"
+              },
+              "body": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "over"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "set"
+              },
+              "name": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "log"
+              },
+              "message": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "assert"
+              },
+              "condition": {
+                "type": "string"
+              },
+              "message": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "condition"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "close"
+              },
+              "window": {
+                "type": "object",
+                "properties": {
+                  "process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "class": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "window"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

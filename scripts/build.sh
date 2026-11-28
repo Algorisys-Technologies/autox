@@ -50,4 +50,5 @@ fi
 
 cp -r vm/guest out/vm
 cp -r samples out/samples
+cp -r schema out/schema
 echo "== done"; find out -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dll' -o -name '*.ps1' \) ! -path 'out/rpa/*' -printf '%p\n'; echo "out/rpa/rpa.exe"

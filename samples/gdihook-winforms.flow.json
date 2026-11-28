@@ -1,4 +1,5 @@
 {
+  "$schema": "../schema/flow.schema.json",
   "name": "gdihook-winforms",
   "steps": [
     { "type": "launch", "path": "../fixtures/fixture-winforms.exe" },

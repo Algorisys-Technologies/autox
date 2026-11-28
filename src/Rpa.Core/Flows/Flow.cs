@@ -1,5 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Rpa.Core.Selectors;
 
 namespace Rpa.Core.Flows;
@@ -16,7 +19,19 @@ public sealed record Flow
     public Dictionary<string, JsonElement> Variables { get; init; } = [];
     public List<FlowStep> Steps { get; init; } = [];
 
-    public static readonly JsonSerializerOptions Json = new(Selector.Json);
+    public static readonly JsonSerializerOptions Json = new(Selector.Json) { TypeInfoResolver = new DefaultJsonTypeInfoResolver() };
+
+    /// <summary>JSON Schema (draft 2020-12) for flow files, for editor completion and validation.</summary>
+    public static JsonNode JsonSchema()
+    {
+        var schema = Json.GetJsonSchemaAsNode(typeof(Flow), new JsonSchemaExporterOptions { TreatNullObliviousAsNonNullable = true });
+        var obj = schema.AsObject();
+        obj.Insert(0, "$schema", "https://json-schema.org/draft/2020-12/schema");
+        obj.Insert(1, "title", "rpa flow");
+        // Allow "$schema" in flow files so editors can find this schema.
+        if (obj["properties"] is JsonObject props) props.Insert(0, "$schema", new JsonObject { ["type"] = "string" });
+        return schema;
+    }
 
     public string ToJson() => JsonSerializer.Serialize(this, Json);
     public static Flow FromJson(string json) =>

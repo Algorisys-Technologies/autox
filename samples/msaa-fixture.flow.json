@@ -1,4 +1,5 @@
 {
+  "$schema": "../schema/flow.schema.json",
   "name": "msaa-fixture",
   "variables": { "first": "Alan", "arch": "x86" },
   "steps": [
