@@ -4,6 +4,7 @@ import {
   type TreeNode, type Validation, type WindowInfo,
 } from './api';
 import { JsonEditor, type JsonEditorHandle } from './JsonEditor';
+import { StepsEditor } from './StepsEditor';
 
 const NEW_FLOW = (name: string) => `{
   "$schema": "../schema/flow.schema.json",
@@ -26,6 +27,7 @@ export function App() {
   const [check, setCheck] = useState<Validation>();
   const [error, setError] = useState<string>();
   const [tab, setTab] = useState<Tab>('run');
+  const [view, setView] = useState<'steps' | 'json'>('steps');
   const editor = useRef<JsonEditorHandle | null>(null);
   const dirty = text !== saved;
 
@@ -108,15 +110,21 @@ export function App() {
       <main className="center">
         <div className="row toolbar">
           <span className="file">{file ?? 'Open a flow'}{dirty ? ' •' : ''}</span>
+          {file && (
+            <span className="seg">
+              <button className={view === 'steps' ? 'active' : ''} onClick={() => setView('steps')}>Steps</button>
+              <button className={view === 'json' ? 'active' : ''} onClick={() => setView('json')}>JSON</button>
+            </span>
+          )}
           <span className="spacer" />
           {check?.error ? <span className="bad" title={check.error}>✗ {check.error.slice(0, 80)}</span>
             : file && <span className="good">✓ {check?.steps ?? 0} steps</span>}
           <button onClick={save} disabled={!file || !dirty}>Save</button>
         </div>
         {error && <div className="banner bad">{error}</div>}
-        {file
-          ? <JsonEditor value={text} onChange={setText} serverError={check?.error} handleRef={editor} />
-          : <div className="empty muted">Pick a flow on the left, or create one.</div>}
+        {!file && <div className="empty muted">Pick a flow on the left, or create one.</div>}
+        {file && view === 'steps' && <StepsEditor text={text} onChange={setText} />}
+        {file && view === 'json' && <JsonEditor value={text} onChange={setText} serverError={check?.error} handleRef={editor} />}
       </main>
 
       <section className="side">
@@ -126,14 +134,14 @@ export function App() {
           ))}
         </nav>
         {tab === 'run' && <RunPanel file={file} dirty={dirty} save={save} />}
-        {tab === 'record' && <RecordPanel insert={s => editor.current?.insert(s)} canInsert={!!file}
+        {tab === 'record' && <RecordPanel insert={s => { setView('json'); setTimeout(() => editor.current?.insert(s), 0); }} canInsert={!!file}
           saveAs={async (name, steps) => {
             const f = `${name}.flow.json`;
             const text = JSON.stringify({ $schema: '../schema/flow.schema.json', name, variables: {}, steps }, null, 2) + '\n';
             try { await api.saveFlow(f, text); await refreshFlows(); await open(f); } catch (e) { setError(String((e as Error).message)); }
           }} />}
-        {tab === 'pick' && <PickPanel insert={s => editor.current?.insert(s)} canInsert={!!file} />}
-        {tab === 'inspect' && <InspectPanel drivers={info?.drivers ?? []} insert={s => editor.current?.insert(s)} canInsert={!!file} />}
+        {tab === 'pick' && <PickPanel insert={s => { setView('json'); setTimeout(() => editor.current?.insert(s), 0); }} canInsert={!!file} />}
+        {tab === 'inspect' && <InspectPanel drivers={info?.drivers ?? []} insert={s => { setView('json'); setTimeout(() => editor.current?.insert(s), 0); }} canInsert={!!file} />}
       </section>
     </div>
   );

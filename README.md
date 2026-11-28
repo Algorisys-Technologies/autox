@@ -17,7 +17,7 @@ src/Rpa.Drivers.GdiHook  injects the hook, reads its text map over a named pipe,
 src/Rpa.Drivers.Vision   OCR (Windows.Media.Ocr) over a window capture: last-resort text elements
 src/Rpa.Cli              rpa.exe: drivers | windows | inspect | hook | pick | record | validate | run | studio
 src/Rpa.Studio           local API for Studio (127.0.0.1 + per-session token)
-studio/                  Studio web UI: React + CodeMirror (flows, editor, run, record, pick, inspect)
+studio/                  Studio web UI: React + CodeMirror (flows, visual steps editor + JSON, run, record, pick, inspect)
 src/Rpa.Data             data steps: Excel (ClosedXML) and CSV
 src/Rpa.Browser          browser steps over the Chrome DevTools Protocol (Edge, Chrome)
 src/Rpa.Orchestrator     central server: flows, robots, jobs, schedules, vault, web console (SQLite)
