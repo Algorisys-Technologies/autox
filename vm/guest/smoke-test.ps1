@@ -84,5 +84,31 @@ foreach ($run in @(
 }
 Get-Process fixture-* -ErrorAction SilentlyContinue | Stop-Process -Force
 
+# Studio server: token required, API answers, UI served.
+$studioOut = Join-Path $env:TEMP 'rpa-studio-smoke.out'
+$studio = Start-Process $rpa -ArgumentList @('studio', '--no-browser', '--port', '5171', '--workspace', (Join-Path $Root 'samples')) `
+    -RedirectStandardOutput $studioOut -PassThru -WindowStyle Hidden
+try {
+    $url = $null
+    foreach ($i in 1..50) {
+        Start-Sleep -Milliseconds 200
+        if (Test-Path $studioOut) { $url = (Get-Content $studioOut | Select-String -Pattern 'http://\S+' | Select-Object -First 1).Matches.Value }
+        if ($url) { break }
+    }
+    Check 'studio prints its URL with a token' { $url -match 'token=[0-9a-f]{32}' }
+    $token = ([uri]$url).Query -replace '^\?token=', ''
+    Check 'studio API refuses calls without the token' {
+        try { Invoke-WebRequest 'http://127.0.0.1:5171/api/info' -UseBasicParsing | Out-Null; $false } catch { $_.Exception.Response.StatusCode.value__ -eq 401 }
+    }
+    Check 'studio API lists the sample flows with the token' {
+        $flows = Invoke-RestMethod 'http://127.0.0.1:5171/api/flows' -Headers @{ 'X-Rpa-Token' = $token }
+        ($flows | Where-Object { $_.file -eq 'win32-fixture.flow.json' -and -not $_.error }).Count -eq 1
+    }
+    Check 'studio serves the UI' { (Invoke-WebRequest 'http://127.0.0.1:5171/' -UseBasicParsing).Content -match 'rpa studio' }
+}
+finally {
+    if (-not $studio.HasExited) { $studio.Kill() }
+}
+
 if ($failures -gt 0) { Write-Host "$failures check(s) failed"; exit 1 }
 Write-Host 'All smoke checks passed'
