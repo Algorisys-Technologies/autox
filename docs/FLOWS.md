@@ -123,6 +123,7 @@ a window, run `rpa inspect --title "Customer*" --driver msaa`.
 | `msaa` | MFC, ActiveX/OCX controls (VB6), Delphi | Default actions ("Press", "Check"), `accValue`. |
 | `win32` | Any control with its own window (`ThunderRT6TextBox`, `Edit`, `Button`) | Text through WM_SETTEXT, no focus needed. Stable `ctrlId`. |
 | `gdihook` | Text with **no window**: VB6 labels, painted buttons, owner-drawn grids | Injects a DLL into the app on first use. Actions are real mouse clicks and keystrokes. |
+| `java` | Java Swing/AWT apps | Java Access Bridge: enable it once with `jabswitch -enable`, then restart the app. Uses Java's own actions and `setTextContents`, with real input as the fallback. **Not yet verified on Windows.** |
 | `vision` | Text no other driver can see: DirectWrite/GDI+ text, Citrix/RDP, canvases | OCR built into Windows (installed OCR languages). Slow, and characters can be misread, so match with patterns (`re:`, `*`). |
 
 Put the most precise driver first and keep a second path as a fallback. For a VB6 form, a good order

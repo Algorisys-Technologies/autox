@@ -18,7 +18,8 @@ each driver, and the robot tries them in order.
 | `win32` (HWND) | 30 | Any windowed control: ThunderRT6*, TEdit, MFC | tree read + actions (WM_SETTEXT, real click, typing): done |
 | `gdihook` (injected DLL) | 40 | Windowless and owner-drawn text in any GDI app | done: hooks, text map, injector, pipe, driver, flows (VM verification pending) |
 | `vision` (Windows OCR) | 50 | Anything else, e.g. Citrix, canvases, DirectWrite text | OCR text elements done (VM verification pending); image templates later |
-| Java Access Bridge, SAP GUI, Playwright | n/a | Plugins | Later |
+| `java` (Java Access Bridge) | 25 | Java Swing/AWT | done, unverified (needs Windows + Java) |
+| SAP GUI scripting | n/a | SAP GUI | Not started |
 
 ## Stack
 - .NET 10 LTS (C# 14), x64 robot. Self-contained publish is optional. No NativeAOT or trimming, because COM interop needs reflection.
@@ -34,7 +35,7 @@ each driver, and the robot tries them in order.
 | **1. Driver core** (code done; VM verification left) | Actions (SendInput, Invoke/Value patterns, BM_CLICK, WM_SETTEXT), MSAA driver, window matching, waits and retries, flow interpreter, `${var}` expressions | `rpa run` fills and saves the customer form in the WinForms and Win32 fixtures |
 | **2. GDI hook driver** (code done; VM verification left) | Injector (SetWindowsHookEx / CreateRemoteThread, matched to target arch), more APIs (A/W variants, DrawTextEx, PolyTextOut), DC-to-window coordinates, memory DCs, named-pipe text map, text-run elements | Read and click the painted Save, grid cells and status in the Win32 fixture (x86 + x64) and a Lazarus fixture |
 | **3. Studio + recorder** (done: Studio, visual steps editor, pick, inspect, recorder; VM verification left) | Element picker with highlight overlay, selector generation across drivers, React Flow editor, step debugger | Record and replay on every fixture |
-| **4. Vision + plugins** (OCR, image templates, browser (CDP), Excel/CSV done; Java Access Bridge next) | OCR and template matching, Java Access Bridge, browser, Office | |
+| **4. Vision + plugins** (done: OCR, image templates, browser (CDP), Excel/CSV, Java Access Bridge) | OCR and template matching, Java Access Bridge, browser, Office | |
 | **5. Orchestrator** (done: server, console, agent, schedules, vault; integration-tested on Linux) | Robot registry, queues, schedules, credential vault, run history | |
 
 ## Known risks

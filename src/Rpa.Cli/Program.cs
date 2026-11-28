@@ -14,7 +14,7 @@ using var uia3 = new UiaDriver(UiaVersion.Uia3);
 var gdihook = new GdiHookDriver();
 using var uia2 = new UiaDriver(UiaVersion.Uia2);
 var registry = new DriverRegistry()
-    .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
+    .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Rpa.Drivers.Java.JavaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
 
 // Step types implemented outside Core.
 IStepHandler[] handlers = [new Rpa.Data.DataStepHandler(), new Rpa.Drivers.Vision.ImageStepHandler(), new Rpa.Browser.BrowserStepHandler()];
