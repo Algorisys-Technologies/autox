@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- rpa-vbinfo: the `rpa vbinfo` command as a cross-platform tool, so a VB6 exe can be analysed on Linux. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>rpa-vbinfo</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rpa.Vb6\Rpa.Vb6.csproj" />
+  </ItemGroup>
+</Project>

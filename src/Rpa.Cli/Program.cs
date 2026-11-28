@@ -271,6 +271,30 @@ validate.SetAction(pr =>
 });
 root.Subcommands.Add(validate);
 
+// rpa vbinfo app.exe [--json] [--summary]
+var vbFileArg = new Argument<FileInfo>("file") { Description = "Compiled VB5/VB6 program (.exe, .dll or .ocx). It is only read, never run." };
+var vbJsonOpt = new Option<bool>("--json") { Description = "Machine-readable output." };
+var vbSummaryOpt = new Option<bool>("--summary") { Description = "Skip the per-form control lists." };
+var vbinfo = new Command("vbinfo", "List a VB6 program's forms, controls, components and API declares, and which driver each control needs.")
+    { vbFileArg, vbJsonOpt, vbSummaryOpt };
+vbinfo.SetAction(pr =>
+{
+    var file = pr.GetValue(vbFileArg)!;
+    try
+    {
+        var p = Rpa.Vb6.Vb6Binary.Read(file.FullName);
+        Console.WriteLine(pr.GetValue(vbJsonOpt) ? Rpa.Vb6.Vb6Report.Json(p)
+            : Rpa.Vb6.Vb6Report.Text(p, file.Name, details: !pr.GetValue(vbSummaryOpt)));
+        return 0;
+    }
+    catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{file.Name}: {e.Message}");
+        return 1;
+    }
+});
+root.Subcommands.Add(vbinfo);
+
 // rpa run flow.json [--var name=value ...] [--artifacts dir | --no-artifacts]
 var runFlowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };
 var varOpt = new Option<string[]>("--var") { Description = "Set a flow variable: --var name=value (repeatable).", AllowMultipleArgumentsPerToken = false };

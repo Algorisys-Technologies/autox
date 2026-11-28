@@ -11,6 +11,7 @@
   <ItemGroup>
     <PackageReference Include="System.CommandLine" />
     <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+    <ProjectReference Include="..\Rpa.Vb6\Rpa.Vb6.csproj" />
     <ProjectReference Include="..\Rpa.Drivers.Win32\Rpa.Drivers.Win32.csproj" />
     <ProjectReference Include="..\Rpa.Drivers.Uia\Rpa.Drivers.Uia.csproj" />
     <ProjectReference Include="..\Rpa.Drivers.Msaa\Rpa.Drivers.Msaa.csproj" />

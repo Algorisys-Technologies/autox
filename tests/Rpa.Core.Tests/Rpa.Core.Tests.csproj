@@ -12,8 +12,10 @@
     <ProjectReference Include="..\..\src\Rpa.Core\Rpa.Core.csproj" />
     <ProjectReference Include="..\..\src\Rpa.Data\Rpa.Data.csproj" />
     <ProjectReference Include="..\..\src\Rpa.Browser\Rpa.Browser.csproj" />
+    <ProjectReference Include="..\..\src\Rpa.Vb6\Rpa.Vb6.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <None Include="..\fixtures\vb6\clix\Clix.exe" Link="vb6\Clix.exe" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\samples\*.json" Link="samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

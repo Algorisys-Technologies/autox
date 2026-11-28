@@ -6,6 +6,7 @@
 #   out/fixtures/    fixture-win32-x86.exe, fixture-win32-x64.exe, fixture-winforms.exe
 #   out/studio/      Studio web UI (served by `rpa studio`)
 #   out/orchestrator/ rpa-orchestrator (framework-dependent, runs on Linux or Windows: dotnet rpa-orchestrator.dll)
+#   out/vbinfo/      rpa-vbinfo: analyse a VB6 exe on Linux or Windows (dotnet rpa-vbinfo.dll app.exe)
 #   out/vm/          guest-side PowerShell scripts
 #   out/services.ps1 start/stop Studio and the orchestrator on Windows
 #   out/samples/     sample flows
@@ -39,6 +40,7 @@ dotnet publish src/Rpa.Cli -c Release -r win-x64 --self-contained $SC -o out/rpa
 
 echo "== publish orchestrator (portable)"
 dotnet publish src/Rpa.Orchestrator -c Release -o out/orchestrator --nologo -v quiet
+dotnet publish src/Rpa.VbInfo -c Release -o out/vbinfo --nologo -v quiet
 
 echo "== publish WinForms fixture"
 dotnet publish fixtures/winforms-form -c Release -r win-x64 --self-contained $SC \

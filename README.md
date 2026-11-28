@@ -45,6 +45,8 @@ src/Rpa.Data             data steps: Excel (ClosedXML) and CSV
 src/Rpa.Browser          browser steps over the Chrome DevTools Protocol (Edge, Chrome)
 src/Rpa.Orchestrator     central server: flows, robots, jobs, schedules, vault, web console (SQLite)
 src/Rpa.Agent            robot side: rpa agent
+src/Rpa.Vb6              reads compiled VB5/VB6 programs: forms, controls, components, API declares (net10.0)
+src/Rpa.VbInfo           rpa-vbinfo: the same analysis as a cross-platform tool
 native/gdihook           C++ hook DLL, x86 + x64 (MinHook): ExtTextOut/TextOut/DrawText/BitBlt -> text map
 native/inject            per-arch injector (CreateRemoteThread + LoadLibraryW)
 fixtures/                test apps: Win32 (x86/x64) with windowless painted controls, WinForms
@@ -98,10 +100,16 @@ rpa record [--launch app.exe] [--out f.flow.json]    # record clicks and typing;
 rpa snip --title "App*" --client x,y,w,h --out a.png # reference image for findImage
 rpa studio [--workspace dir] [--port 5170]           # web UI: edit, run, record, pick, inspect
 rpa agent --server URL --token T [--base dir]        # run as a robot for an orchestrator
+rpa vbinfo app.exe [--summary] [--json]              # VB6 program: forms, controls, components, which driver each needs
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
                   [--artifacts dir | --no-artifacts] # result.json + a screenshot of each failed step (default: runs/<flow>-<time>)
 ```
+
+`rpa vbinfo` only reads the file, so it also runs on Linux: `dotnet out/vbinfo/rpa-vbinfo.dll app.exe`
+(or `dotnet run --project src/Rpa.VbInfo -- app.exe`). It lists every form and control, marks the windowless ones
+(Label, Image, Shape, Line) that only the GDI hook or OCR can reach, names the ActiveX files the app needs, and
+flags subclassing and self-drawn text. Run it first on a new VB6 app to see which drivers it will need.
 
 Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `press`, `if`, `loop`, `set`, `log`, `assert`, `close`;
 data: `readTable`, `writeTable`, `appendRow`; image: `findImage`; browser: `browserOpen`, `browserGoto`, `browserClick`,
