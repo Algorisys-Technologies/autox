@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Browser steps over the Chrome DevTools Protocol (Edge, Chrome). No external dependencies; tested on Linux with Chromium. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+  </ItemGroup>
+</Project>

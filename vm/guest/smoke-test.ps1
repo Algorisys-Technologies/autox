@@ -87,6 +87,7 @@ foreach ($run in @(
         @{ Name = 'flow: gdihook on WinForms painted panel (DrawText)'; Args = @('run', (Join-Path $Root 'samples\gdihook-winforms.flow.json')) },
         @{ Name = 'flow: data-driven (CSV in, Excel out, gdihook save per row)'; Args = @('run', (Join-Path $Root 'samples\data-driven.flow.json')) },
         @{ Name = 'flow: findImage clicks the painted Save by its picture'; Args = @('run', (Join-Path $Root 'samples\image-fixture.flow.json')) },
+        @{ Name = 'flow: browser (Edge over DevTools) fills and saves a web form'; Args = @('run', (Join-Path $Root 'samples\browser.flow.json')) },
         @{ Name = 'flow: vision (OCR) on the WinForms painted panel'; Args = @('run', (Join-Path $Root 'samples\vision-winforms.flow.json')) },
         @{ Name = 'flow: winforms fixture (UIA Value + Invoke)'; Args = @('run', (Join-Path $Root 'samples\winforms-fixture.flow.json')) })) {
     $o = Rpa $run.Args

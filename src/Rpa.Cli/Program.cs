@@ -17,7 +17,7 @@ var registry = new DriverRegistry()
     .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
 
 // Step types implemented outside Core.
-IStepHandler[] handlers = [new Rpa.Data.DataStepHandler(), new Rpa.Drivers.Vision.ImageStepHandler()];
+IStepHandler[] handlers = [new Rpa.Data.DataStepHandler(), new Rpa.Drivers.Vision.ImageStepHandler(), new Rpa.Browser.BrowserStepHandler()];
 
 var root = new RootCommand("rpa - desktop automation robot");
 

@@ -1,0 +1,15 @@
+{
+  "$schema": "../schema/flow.schema.json",
+  "name": "browser",
+  "variables": { "page": "fixture-page.html" },
+  "steps": [
+    { "type": "browserOpen", "label": "Edge with a dedicated profile", "browser": "edge", "url": "${page}", "timeout": "00:00:30" },
+    { "type": "browserType", "css": "#first", "text": "Ada" },
+    { "type": "browserType", "css": "#last", "text": "Lovelace" },
+    { "type": "browserClick", "css": "#save" },
+    { "type": "browserWait", "css": "#status" },
+    { "type": "browserGetText", "css": "#status", "into": "status" },
+    { "type": "assert", "condition": "${status} == 'Saved Ada Lovelace'", "message": "Status: ${status}" },
+    { "type": "browserClose" }
+  ]
+}

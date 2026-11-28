@@ -48,6 +48,19 @@ Add `"$schema": "../schema/flow.schema.json"` (adjust the path) to get completio
 |---|---|---|
 | `findImage` | `window`, `image` (PNG), `threshold` (0.9), `click`, `button`, `double`, `into`, `required` | Finds a reference picture in the window. Optionally clicks its center. `into` gets `{x, y, width, height, score}`. Cut references with `rpa snip` at the same display scale the robot runs at. |
 
+**Browser steps** (Edge or Chrome through the DevTools protocol; no drivers to install):
+
+| Step | Fields | What it does |
+|---|---|---|
+| `browserOpen` | `browser` (`edge`, `chrome` or a path), `url`, `profile`, `headless` | Starts the browser with a dedicated profile (not your everyday one) and opens the page. A relative `url` is a file next to the flow. |
+| `browserGoto` | `url` | Navigates and waits for the page to load. |
+| `browserClick` | `css` | Waits for the element to be visible and clicks it (browser input events: works headless and in the background). |
+| `browserType` | `css`, `text`, `clearFirst` | Types into an input, textarea or editable element. |
+| `browserGetText` | `css`, `into`, `attribute` | Reads the text, a form value, or an attribute/property such as `href`. |
+| `browserWait` | `css`, `state` (`visible`, `present`, `gone`) | Waits for an element state. |
+| `browserEval` | `script`, `into` | Runs JavaScript; the JSON result goes into a variable. |
+| `browserClose` | | Closes the browser. |
+
 Every step also takes `label` (shown in logs and results), `timeout` (`"00:00:10"`, the default for
 element lookups) and `continueOnError`.
 

@@ -11,6 +11,7 @@
     <Using Include="Xunit" />
     <ProjectReference Include="..\..\src\Rpa.Core\Rpa.Core.csproj" />
     <ProjectReference Include="..\..\src\Rpa.Data\Rpa.Data.csproj" />
+    <ProjectReference Include="..\..\src\Rpa.Browser\Rpa.Browser.csproj" />
   </ItemGroup>
   <ItemGroup>
     <None Include="..\..\samples\*.json" Link="samples\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

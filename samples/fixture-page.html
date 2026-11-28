@@ -1,0 +1,8 @@
+<!doctype html>
+<title>RPA Fixture - Web</title>
+<h1>Customer</h1>
+<label>First name <input id="first"></label>
+<label>Last name <input id="last"></label>
+<button id="save" onclick="setTimeout(() => {
+  status.textContent = 'Saved ' + first.value + ' ' + last.value; status.hidden = false; }, 200)">Save</button>
+<p id="status" hidden></p>
