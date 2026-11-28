@@ -1,0 +1,21 @@
+{
+  "name": "gdihook-winforms",
+  "steps": [
+    { "type": "launch", "path": "../fixtures/fixture-winforms.exe" },
+    { "type": "wait", "for": { "window": { "title": "RPA Fixture - WinForms" }, "paths": [{ "driver": "uia" }] } },
+
+    { "type": "getText", "label": "TextRenderer-painted text in a .NET app", "into": "total",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "re:^Painted total" } }] }] } },
+    { "type": "assert", "condition": "${total} == 'Painted total: 505.75'", "message": "Read '${total}'" },
+
+    { "type": "click", "label": "Painted 'button' inside a panel",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "Painted button: Approve" } }] }] } },
+    { "type": "getText", "into": "status", "target": { "window": { "title": "RPA Fixture - WinForms" },
+      "paths": [{ "driver": "uia", "steps": [{ "scope": "descendants", "match": { "id": "lblStatus" } }] }] } },
+    { "type": "assert", "condition": "${status} == 'Status: painted panel clicked'", "message": "Status: ${status}" },
+
+    { "type": "close", "window": { "title": "RPA Fixture - WinForms" } }
+  ]
+}

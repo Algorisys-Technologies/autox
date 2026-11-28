@@ -208,12 +208,18 @@ void RecordBlit(HDC dst, int x, int y, int w, int h, HDC src, int xs, int ys, in
     Target d = TargetOf(dst);
     if (!d.ok) return;
     Target s = TargetOf(src);
-    rpa::Box dstBox = ToSurface(dst, d, x, y, x + w, y + h);
+    rpa::Box dstBox = ToSurface(dst, d, x, y, x + w, y + h);   // normalized: fine for clearing
     if (!s.ok) {   // unknown source (bitmap, screen): the destination area is overwritten
         g_map.clear(d.surface, dstBox);
         return;
     }
-    g_map.blit(s.surface, ToSurface(src, s, xs, ys, xs + ws, ys + hs), d.surface, dstBox);
+    // Keep direction (not normalized) so a mirrored StretchBlt maps text to the mirrored place.
+    auto raw = [](HDC dc, const Target& t, int x1, int y1, int x2, int y2) {
+        POINT p[2] = {{x1, y1}, {x2, y2}};
+        LPtoDP(dc, p, 2);
+        return rpa::Box{p[0].x + t.dx, p[0].y + t.dy, p[1].x + t.dx, p[1].y + t.dy};
+    };
+    g_map.blit(s.surface, raw(src, s, xs, ys, xs + ws, ys + hs), d.surface, raw(dst, d, x, y, x + w, y + h));
 }
 
 // ---------------------------------------------------------------- hooks

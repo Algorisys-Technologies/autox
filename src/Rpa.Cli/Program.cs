@@ -11,9 +11,10 @@ using Rpa.Drivers.Uia;
 using Rpa.Drivers.Win32;
 
 using var uia3 = new UiaDriver(UiaVersion.Uia3);
+var gdihook = new GdiHookDriver();
 using var uia2 = new UiaDriver(UiaVersion.Uia2);
 var registry = new DriverRegistry()
-    .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(new GdiHookDriver());
+    .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook);
 
 var root = new RootCommand("rpa - desktop automation robot");
 
@@ -70,6 +71,24 @@ inspect.SetAction(pr =>
     return 0;
 });
 root.Subcommands.Add(inspect);
+
+// rpa hook --title "Pattern*"   (inject the GDI hook if needed and show its status)
+var hookTitleOpt = new Option<string?>("--title") { Description = "Window title pattern." };
+var hookHwndOpt = new Option<string?>("--hwnd") { Description = "Window handle." };
+var hook = new Command("hook", "Inject the GDI text hook into a window's process and show its status.") { hookTitleOpt, hookHwndOpt };
+hook.SetAction(pr =>
+{
+    var hwnd = FindWindow(pr.GetValue(hookHwndOpt), pr.GetValue(hookTitleOpt));
+    if (hwnd == 0) { Console.Error.WriteLine("Window not found."); return 1; }
+    var pid = Win32Window.ProcessId(hwnd);
+    Console.WriteLine($"Process {pid} ({Win32Window.ProcessArchitecture(pid)}), native dir {gdihook.Client.NativeDirectory}");
+    var injected = gdihook.Client.EnsureHooked(pid);
+    Console.WriteLine(injected ? "Injected now." : "Already hooked.");
+    if (injected) { Win32Window.Repaint(hwnd); Thread.Sleep(GdiHookDriver.RepaintSettle); }
+    Console.WriteLine(gdihook.Client.Stats(pid));
+    return 0;
+});
+root.Subcommands.Add(hook);
 
 // rpa validate flow.json
 var flowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };

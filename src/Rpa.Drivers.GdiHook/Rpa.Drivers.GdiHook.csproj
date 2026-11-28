@@ -5,5 +5,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+    <ProjectReference Include="..\Rpa.Drivers.Win32\Rpa.Drivers.Win32.csproj" />
   </ItemGroup>
 </Project>

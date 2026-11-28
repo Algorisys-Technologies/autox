@@ -71,6 +71,19 @@ public static class Win32Window
         return (int)pid;
     }
 
+    /// <summary>Screen position of the window's client-area origin.</summary>
+    public static (int X, int Y) ClientOrigin(nint hwnd)
+    {
+        var p = new POINT();
+        return ClientToScreen(hwnd, ref p) ? (p.X, p.Y) : (0, 0);
+    }
+
+    public static bool IsDescendant(nint ancestor, nint hwnd) => ancestor == hwnd || IsChild(ancestor, hwnd);
+
+    /// <summary>Asks the window and its children to repaint everything (frame included), now.</summary>
+    public static void Repaint(nint hwnd) =>
+        RedrawWindow(hwnd, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+
     public static int ControlId(nint hwnd) => GetDlgCtrlID(hwnd);
 
     public static string? ProcessImagePath(int pid)

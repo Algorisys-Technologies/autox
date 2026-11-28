@@ -81,6 +81,18 @@ static void stretch_blit_scales() {
     CHECK(s[0].run.box.l == 20 && s[0].run.box.r == 100 && s[0].run.box.b == 40);
 }
 
+static void mirrored_stretch_blit_flips_and_normalizes() {
+    TextMap m;
+    auto mem = MemorySurface(1);
+    auto w = WindowSurface(2);
+    m.add(mem, {10, 0, 30, 10}, L"left");
+    m.blit(mem, {0, 0, 100, 10}, w, {100, 0, 0, 10});   // horizontal mirror: dst l > r
+    auto s = m.snapshot();
+    CHECK(s.size() == 1);
+    CHECK(!s[0].run.box.empty());
+    CHECK(s[0].run.box.l == 70 && s[0].run.box.r == 90);
+}
+
 static void prune_drops_dead_windows() {
     TextMap m;
     m.add(WindowSurface(1), {0, 0, 10, 10}, L"a");
@@ -108,6 +120,7 @@ int main() {
     blit_moves_memory_text_to_window();
     blit_clears_destination_first();
     stretch_blit_scales();
+    mirrored_stretch_blit_flips_and_normalizes();
     prune_drops_dead_windows();
     cap_evicts_oldest();
     if (g_failed) { std::printf("%d check(s) failed\n", g_failed); return 1; }

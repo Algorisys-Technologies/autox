@@ -11,10 +11,11 @@ See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases.
 src/Rpa.Core             driver interface, element model, selectors, flow DSL (net10.0, tests run on Linux)
 src/Rpa.Drivers.Uia      UI Automation through FlaUI (uia = UIA3, uia2 = UIA2)
 src/Rpa.Drivers.Win32    HWND tree, classes, WM_GETTEXT, process architecture
-src/Rpa.Drivers.Msaa     IAccessible (Phase 1 stub)
-src/Rpa.Drivers.GdiHook  C# side of the GDI text hook (Phase 2 stub)
+src/Rpa.Drivers.Msaa     IAccessible: default actions, accValue, focus
+src/Rpa.Drivers.GdiHook  injects the hook, reads its text map over a named pipe, painted text as elements
 src/Rpa.Cli              rpa.exe: drivers | windows | inspect | run
-native/gdihook           C++ hook DLL, x86 + x64, MinHook, cross-compiled with mingw-w64
+native/gdihook           C++ hook DLL, x86 + x64 (MinHook): ExtTextOut/TextOut/DrawText/BitBlt -> text map
+native/inject            per-arch injector (CreateRemoteThread + LoadLibraryW)
 fixtures/                test apps: Win32 (x86/x64) with windowless painted controls, WinForms
 samples/                 sample flows
 scripts/                 bootstrap-ubuntu.sh, build.sh
@@ -43,7 +44,8 @@ session can't see desktop windows.
 ```
 rpa drivers
 rpa windows [--all]                                  # HWND, PID, x86/x64, process, class, title
-rpa inspect --title "RPA Fixture*" [--driver uia|uia2|win32] [--depth 6] [--json]
+rpa inspect --title "RPA Fixture*" [--driver uia|uia2|msaa|win32|gdihook] [--depth 6] [--json]
+rpa hook --title "RPA Fixture*"                      # inject the GDI hook, show its stats
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
 ```

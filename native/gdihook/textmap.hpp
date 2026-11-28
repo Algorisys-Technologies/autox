@@ -82,25 +82,29 @@ public:
 
     /// Copies runs from src (centered inside srcArea) to dst, mapping srcArea onto dstArea.
     /// Handles both BitBlt (same size) and StretchBlt (scaled). Runs already in dstArea are cleared first.
-    void blit(SurfaceKey src, const Box& srcArea, SurfaceKey dst, const Box& dstArea) {
-        if (srcArea.empty() || dstArea.empty()) return;
+    /// Areas are passed as drawn, so a mirrored StretchBlt has l > r. Mapping handles that; containment uses normalized areas.
+    void blit(SurfaceKey src, const Box& srcRaw, SurfaceKey dst, const Box& dstRaw) {
+        const Box srcArea = srcRaw, dstArea = dstRaw;
+        const Box srcN = Box::normalized(srcRaw.l, srcRaw.t, srcRaw.r, srcRaw.b);
+        const Box dstN = Box::normalized(dstRaw.l, dstRaw.t, dstRaw.r, dstRaw.b);
+        if (srcN.empty() || dstN.empty()) return;
         std::lock_guard lock(mu_);
         std::vector<Run> moved;
         if (auto it = surfaces_.find(src); it != surfaces_.end()) {
             const double sx = static_cast<double>(dstArea.width()) / srcArea.width();
             const double sy = static_cast<double>(dstArea.height()) / srcArea.height();
             for (const auto& r : it->second) {
-                if (!srcArea.contains(r.box.cx(), r.box.cy())) continue;
+                if (!srcN.contains(r.box.cx(), r.box.cy())) continue;
                 auto map = [&](int x, int y) {
                     return std::pair{dstArea.l + static_cast<int>((x - srcArea.l) * sx), dstArea.t + static_cast<int>((y - srcArea.t) * sy)};
                 };
                 auto [l, t] = map(r.box.l, r.box.t);
                 auto [rr, b] = map(r.box.r, r.box.b);
-                moved.push_back({Box{l, t, rr, b}, r.text, 0});
+                moved.push_back({Box::normalized(l, t, rr, b), r.text, 0});   // mirrored blits invert the box
             }
         }
         auto& out = surfaces_[dst];
-        std::erase_if(out, [&](const Run& r) { return dstArea.contains(r.box.cx(), r.box.cy()); });
+        std::erase_if(out, [&](const Run& r) { return dstN.contains(r.box.cx(), r.box.cy()); });
         for (auto& m : moved) {
             m.seq = ++seq_;
             out.push_back(std::move(m));

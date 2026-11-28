@@ -1,0 +1,36 @@
+{
+  "name": "gdihook-fixture",
+  "variables": { "first": "Ada", "last": "Lovelace", "arch": "x86" },
+  "steps": [
+    { "type": "launch", "path": "../fixtures/fixture-win32-${arch}.exe" },
+    { "type": "wait", "for": { "window": { "title": "RPA Fixture - Win32 (${arch})" }, "paths": [{ "driver": "win32" }] } },
+
+    { "type": "typeText", "text": "${first}", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "101" } }] }] } },
+    { "type": "typeText", "text": "${last}", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "102" } }] }] } },
+
+    { "type": "getText", "label": "Windowless label", "into": "label", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "First name:" } }] }] } },
+
+    { "type": "click", "label": "Painted Save button (no HWND, real click)", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "Save" } }] }] } },
+
+    { "type": "wait", "label": "Status repainted", "timeout": "00:00:05", "for": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "Status: saved ${first} ${last}" } }] }] } },
+
+    { "type": "getText", "label": "Owner-drawn grid cell", "into": "cell", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "re:^INV100[0-9]$" }, "index": 1 }] }] } },
+    { "type": "assert", "condition": "${cell} == INV1002", "message": "Second invoice cell read as '${cell}'" },
+
+    { "type": "getText", "label": "Double-buffered text (memory DC + BitBlt)", "into": "buffered", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "re:^Buffered total" } }] }] } },
+    { "type": "assert", "condition": "${buffered} == 'Buffered total: 505.75'", "message": "Buffered text read as '${buffered}'" },
+
+    { "type": "getText", "label": "Glyph-index text", "into": "glyph", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "re:^Glyph text" } }] }] } },
+    { "type": "assert", "condition": "${glyph} == 'Glyph text: OK'", "message": "Glyph text read as '${glyph}'" },
+
+    { "type": "close", "window": { "title": "RPA Fixture - Win32 (${arch})" } }
+  ]
+}

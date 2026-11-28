@@ -35,7 +35,7 @@ try {
     Write-Host $w32
     Check 'win32 driver sees EDIT controls in the x86 fixture' { ([regex]::Matches($w32, 'edit .*class=Edit')).Count -ge 2 }
     Check 'win32 driver sees the Clear button' { $w32 -match 'button "Clear"' }
-    Check 'win32 driver cannot see the painted Save (expected; gdihook covers it in Phase 2)' { $w32 -notmatch '"\s*Save"' }
+    Check 'win32 driver cannot see the painted Save (expected; gdihook covers it)' { $w32 -notmatch '"\s*Save"' }
 
     $msaa = Rpa @('inspect', '--title', 'RPA Fixture - Win32 (x86)', '--driver', 'msaa')
     Write-Host $msaa
@@ -46,6 +46,13 @@ try {
     Write-Host $uia
     Check 'uia driver sees WinForms btnSave by AutomationId' { $uia -match '#btnSave' }
     Check 'uia driver sees the DataGridView' { $uia -match '#gridOrders' }
+
+    $hook = Rpa @('hook', '--title', 'RPA Fixture - Win32 (x86)')
+    Write-Host $hook
+    Check 'gdihook injects into the x86 fixture' { $hook -match 'STATS surfaces=\d+ runs=[1-9]' }
+    $gdi = Rpa @('inspect', '--title', 'RPA Fixture - Win32 (x86)', '--driver', 'gdihook')
+    Write-Host $gdi
+    Check 'gdihook sees the windowless label and painted Save' { $gdi -match 'text "First name:"' -and $gdi -match 'text "Save"' }
 
     $flow = Rpa @('validate', (Join-Path $Root 'samples\fill-customer.flow.json'))
     Check 'sample flow parses' { $flow -match 'steps parsed' }
@@ -59,6 +66,9 @@ foreach ($run in @(
         @{ Name = 'flow: win32 fixture x86 (WM_SETTEXT, real click)'; Args = @('run', (Join-Path $Root 'samples\win32-fixture.flow.json'), '--var', 'arch=x86') },
         @{ Name = 'flow: win32 fixture x64'; Args = @('run', (Join-Path $Root 'samples\win32-fixture.flow.json'), '--var', 'arch=x64') },
         @{ Name = 'flow: msaa on win32 fixture x86 (accValue, accDoDefaultAction)'; Args = @('run', (Join-Path $Root 'samples\msaa-fixture.flow.json')) },
+        @{ Name = 'flow: gdihook on win32 fixture x86 (labels, painted button, grid, memory DC, glyphs)'; Args = @('run', (Join-Path $Root 'samples\gdihook-fixture.flow.json'), '--var', 'arch=x86') },
+        @{ Name = 'flow: gdihook on win32 fixture x64'; Args = @('run', (Join-Path $Root 'samples\gdihook-fixture.flow.json'), '--var', 'arch=x64') },
+        @{ Name = 'flow: gdihook on WinForms painted panel (DrawText)'; Args = @('run', (Join-Path $Root 'samples\gdihook-winforms.flow.json')) },
         @{ Name = 'flow: winforms fixture (UIA Value + Invoke)'; Args = @('run', (Join-Path $Root 'samples\winforms-fixture.flow.json')) })) {
     $o = Rpa $run.Args
     Write-Host $o
