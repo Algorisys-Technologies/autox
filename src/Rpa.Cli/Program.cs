@@ -173,7 +173,8 @@ recordCmd.SetAction(pr =>
     }
 
     using var stop = new ManualResetEventSlim();
-    using var recorder = new Recorder(new ElementPicker(registry), Console.WriteLine);
+    var picker = new ElementPicker(registry);
+    using var recorder = new Recorder(picker, Console.WriteLine, picker.FocusedPoint);
     recorder.StopRequested += stop.Set;
     ConsoleCancelEventHandler onCancel = (_, e) => { e.Cancel = true; stop.Set(); };
     Console.CancelKeyPress += onCancel;

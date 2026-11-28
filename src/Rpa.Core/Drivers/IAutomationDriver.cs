@@ -27,3 +27,10 @@ public enum DriverFit
     /// <summary>Sees the window's full element tree.</summary>
     Full = 2,
 }
+
+/// <summary>Optional capability: where the keyboard focus is, for controls without their own window.</summary>
+public interface IFocusProvider
+{
+    /// <summary>Screen center of the focused element, or null when unknown.</summary>
+    (int X, int Y)? FocusedElementCenter();
+}

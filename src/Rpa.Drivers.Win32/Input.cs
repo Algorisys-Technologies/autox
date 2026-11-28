@@ -41,6 +41,22 @@ public static partial class Input
         }
     }
 
+    /// <summary>
+    /// Click with modifier keys held (Ctrl+click, Shift+click). With <paramref name="restoreCursor"/>, the cursor
+    /// returns to where it was before, so a user who has moved on is not pulled back (used by the recorder).
+    /// </summary>
+    public static void ClickWithModifiers(int x, int y, MouseButton button, bool doubleClick, ushort[] modifiers, bool restoreCursor)
+    {
+        GetCursorPos(out var before);
+        foreach (var m in modifiers) Send(VirtualKey(m, false));
+        try { Click(x, y, button, doubleClick); }
+        finally
+        {
+            foreach (var m in modifiers.Reverse()) Send(VirtualKey(m, true));
+            if (restoreCursor) SetCursorPos(before.X, before.Y);
+        }
+    }
+
     /// <summary>Press at one point, move, release at another.</summary>
     public static void Drag(int x1, int y1, int x2, int y2, MouseButton button = MouseButton.Left)
     {
@@ -152,4 +168,8 @@ public static partial class Input
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetCursorPos(int x, int y);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetCursorPos(out NativeMethods.POINT point);
 }

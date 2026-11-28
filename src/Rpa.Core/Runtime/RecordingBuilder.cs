@@ -29,6 +29,7 @@ public static class RecordingBuilder
     {
         var list = events.OrderBy(e => e.At).ToList();
         var steps = new List<FlowStep>();
+        var typed = new HashSet<string>();
         for (var i = 0; i < list.Count; i++)
         {
             switch (list[i])
@@ -61,7 +62,10 @@ public static class RecordingBuilder
                         }
                     }
                     i = j - 1;
-                    steps.Add(new TypeTextStep { Label = $"Type into {Describe("field", t.Name)}", Target = t.Target, Text = text.ToString() });
+                    // A later run into a field typed earlier continues it (after arrows, Ctrl+V, ...): do not clear.
+                    var key = t.Target.ToJson();
+                    var again = !typed.Add(key);
+                    steps.Add(new TypeTextStep { Label = $"Type into {Describe("field", t.Name)}", Target = t.Target, Text = text.ToString(), ClearFirst = !again });
                     break;
                 }
 

@@ -11,7 +11,7 @@ namespace Rpa.Drivers.Uia;
 /// UI Automation through FlaUI. UIA3 is the default. UIA2 (the managed client) is kept as a
 /// separate driver because it sometimes sees more inside legacy Win32/WinForms apps.
 /// </summary>
-public sealed class UiaDriver : IAutomationDriver, IDisposable
+public sealed class UiaDriver : IAutomationDriver, IFocusProvider, IDisposable
 {
     private readonly AutomationBase _automation;
 
@@ -35,6 +35,16 @@ public sealed class UiaDriver : IAutomationDriver, IDisposable
 
     public IUiElement? GetRoot(nint windowHandle) =>
         new UiaElement(_automation.FromHandle(windowHandle), Name);
+
+    public (int X, int Y)? FocusedElementCenter()
+    {
+        try
+        {
+            var r = _automation.FocusedElement()?.Properties.BoundingRectangle.ValueOrDefault;
+            return r is { Width: > 0, Height: > 0 } b ? (b.X + b.Width / 2, b.Y + b.Height / 2) : null;
+        }
+        catch { return null; }
+    }
 
     public void Dispose() => _automation.Dispose();
 }

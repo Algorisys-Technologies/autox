@@ -17,7 +17,9 @@ namespace Rpa.Drivers.Win32;
 /// The Pause key stops recording (<see cref="StopRequested"/>). Drags are replayed but not recorded.
 /// Events in windows whose title contains "rpa studio" are ignored, so driving Studio does not record itself.
 /// </summary>
-public sealed partial class Recorder(ElementPicker picker, Action<string>? log = null) : IDisposable
+/// <param name="focusedPoint">Optional: center of the keyboard-focused element (UIA). Needed for apps whose controls
+/// share one window (WPF, browsers, UWP), where the focused HWND does not identify the field.</param>
+public sealed partial class Recorder(ElementPicker picker, Action<string>? log = null, Func<(int X, int Y)?>? focusedPoint = null) : IDisposable
 {
     private const string IgnoredTitle = "rpa studio";
     private const int DragThreshold = 4;
@@ -31,8 +33,10 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
     private uint _hookThreadId;
     private HookProc? _mouseProc, _keyProc;   // kept alive while hooked
     private Raw.Press? _pendingDown;
-    private int _clicksInFlight;                       // swallowed clicks not yet replayed (hook thread ++, worker --)
-    private readonly HashSet<uint> _swallowedKeys = []; // hook thread only: key-ups to swallow too
+    private int _heldInFlight;                          // swallowed clicks and keys not yet replayed (hook ++, worker --)
+    private readonly HashSet<uint> _swallowedKeys = []; // hook thread only: keys whose down was swallowed (swallow repeats and up)
+    private readonly HashSet<uint> _passedKeys = [];    // hook thread only: keys whose down went through (never swallow their up)
+    private volatile bool _stopping;
 
     // last click: typing into the same focused window is attributed to the clicked element
     private nint _lastClickFocus;
@@ -51,7 +55,7 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
 
     public void Start()
     {
-        if (_hookThread is not null) throw new InvalidOperationException("Already recording.");
+        if (_hookThread is not null || _queue.IsAddingCompleted) throw new InvalidOperationException("A recorder records once; create a new one.");
         var ready = new ManualResetEventSlim();
         Exception? hookError = null;
         _hookThread = new Thread(() =>
@@ -78,14 +82,22 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
         _log("Recording. Press Pause to stop.");
     }
 
-    /// <summary>Stops hooking, finishes pending clicks and returns everything recorded.</summary>
+    /// <summary>
+    /// Stops hooking, finishes pending clicks and returns everything recorded. Safe to call more than once and
+    /// from several threads (the Pause key, a Studio request, Dispose): only the first caller does the work.
+    /// </summary>
     public IReadOnlyList<RecordedEvent> Stop()
     {
-        if (_hookThread is null) return Events;
+        var hook = Interlocked.Exchange(ref _hookThread, null);
+        if (hook is null)
+        {
+            _worker?.Join(10_000);   // another caller is stopping: wait for it to finish
+            return Events;
+        }
+        _stopping = true;   // hook procs pass everything through from now on
         PostThreadMessageW(_hookThreadId, WM_QUIT, 0, 0);
-        _hookThread.Join(2000);
-        _hookThread = null;
-        _queue.CompleteAdding();
+        hook.Join(2000);
+        try { _queue.CompleteAdding(); } catch (ObjectDisposedException) { }
         _worker?.Join(10_000);
         return Events;
     }
@@ -93,14 +105,28 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
     public void Dispose()
     {
         Stop();
-        _queue.Dispose();
+        // Only free the queue once the worker has really finished with it.
+        if (_worker is null || !_worker.IsAlive) _queue.Dispose();
     }
 
     // ---------------------------------------------------------------- hook procs (keep fast)
 
+    /// <summary>An exception must never escape a native callback (it would end the process).</summary>
     private nint MouseHook(int code, nint wParam, nint lParam)
     {
-        if (code < 0) return CallNextHookEx(0, code, wParam, lParam);
+        try { return MouseHookCore(code, wParam, lParam); }
+        catch { return CallNextHookEx(0, code, wParam, lParam); }
+    }
+
+    private nint KeyboardHook(int code, nint wParam, nint lParam)
+    {
+        try { return KeyboardHookCore(code, wParam, lParam); }
+        catch { return CallNextHookEx(0, code, wParam, lParam); }
+    }
+
+    private nint MouseHookCore(int code, nint wParam, nint lParam)
+    {
+        if (code < 0 || _stopping) return CallNextHookEx(0, code, wParam, lParam);
         var info = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
         if (info.dwExtraInfo == Input.RobotInputTag) return CallNextHookEx(0, code, wParam, lParam);   // our replay
 
@@ -116,35 +142,39 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
         var down = msg is WM_LBUTTONDOWN or WM_RBUTTONDOWN;
         if (down)
         {
+            if (_pendingDown is not null) return CallNextHookEx(0, code, wParam, lParam);   // second button while one is held: pass through
             var root = Win32Window.RootWindowAt(info.pt.X, info.pt.Y);
             if (root == 0 || Ignored(root)) return CallNextHookEx(0, code, wParam, lParam);
-            _pendingDown = new Raw.Press(info.pt.X, info.pt.Y, button.Value, info.time, root);
+            _pendingDown = new Raw.Press(info.pt.X, info.pt.Y, button.Value, info.time, root, CurrentModifiers());
             return 1;   // swallow: replayed after picking
         }
         if (_pendingDown is { } d && d.Button == button)
         {
             _pendingDown = null;
-            Interlocked.Increment(ref _clicksInFlight);
+            Interlocked.Increment(ref _heldInFlight);
             _queue.TryAdd(new Raw.Click(d, info.pt.X, info.pt.Y, info.time));
             return 1;
         }
         return CallNextHookEx(0, code, wParam, lParam);
     }
 
-    private nint KeyboardHook(int code, nint wParam, nint lParam)
+    private nint KeyboardHookCore(int code, nint wParam, nint lParam)
     {
-        if (code < 0) return CallNextHookEx(0, code, wParam, lParam);
+        if (code < 0 || _stopping) return CallNextHookEx(0, code, wParam, lParam);
         var info = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
         var msg = (int)wParam;
         if (info.dwExtraInfo == Input.RobotInputTag) return CallNextHookEx(0, code, wParam, lParam);   // our replay
 
         if (msg is WM_KEYUP or WM_SYSKEYUP)
+        {
+            _passedKeys.Remove(info.vkCode);
             return _swallowedKeys.Remove(info.vkCode) ? 1 : CallNextHookEx(0, code, wParam, lParam);
+        }
         if (msg is not (WM_KEYDOWN or WM_SYSKEYDOWN)) return CallNextHookEx(0, code, wParam, lParam);
 
         if (info.vkCode == VK_PAUSE)
         {
-            ThreadPool.QueueUserWorkItem(_ => StopRequested?.Invoke());
+            ThreadPool.QueueUserWorkItem(_ => { try { StopRequested?.Invoke(); } catch { /* never crash the pool thread */ } });
             return 1;
         }
         var fg = GetForegroundWindow();
@@ -154,27 +184,53 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
         if (vk is 0x10 or 0x11 or 0x12 or 0xA0 or 0xA1 or 0xA2 or 0xA3 or 0xA4 or 0xA5 or 0x5B or 0x5C)
             return CallNextHookEx(0, code, wParam, lParam);   // modifier alone
 
-        bool ctrl = Down(0x11), alt = Down(0x12), shift = Down(0x10);
-        var ch = Translate(vk, info.scanCode, fg, ctrl, alt, shift);
-        var altGr = ctrl && alt;   // AltGr layouts report Ctrl+Alt and still produce characters
+        // Hold keys back while any earlier click or key is still waiting to be replayed, so the app sees
+        // everything in order ("click a field, type at once" must not type into the previous field).
+        // Repeats of a held key stay held; a key whose first press already went through is never held,
+        // so its key-up is never swallowed (no stuck keys).
+        bool hold;
+        if (_swallowedKeys.Contains(info.vkCode)) hold = true;
+        else if (_passedKeys.Contains(info.vkCode)) hold = false;
+        else hold = Volatile.Read(ref _heldInFlight) > 0;
 
-        // While a swallowed click is waiting to be replayed, hold keys back too and let the worker replay
-        // them after it. Otherwise "click a field, type at once" would type into the previous field.
-        var hold = Volatile.Read(ref _clicksInFlight) > 0;
-
-        Raw item = ch is { } c && (!ctrl && !alt || altGr) && !char.IsControl(c)
+        var mods = CurrentModifiers();
+        var ch = mods.Win ? null : Translate(vk, info.scanCode, fg, mods.Ctrl, mods.Alt, mods.Shift);
+        var altGr = mods.Ctrl && mods.Alt;   // AltGr layouts report Ctrl+Alt and still produce characters
+        Raw item = ch is { } c && (!mods.Ctrl && !mods.Alt || altGr) && !char.IsControl(c)
             ? new Raw.Text(c.ToString(), info.time, fg, FocusOf(fg), hold)
-            : vk == 0x08 && !ctrl && !alt
+            : vk == 0x08 && !mods.Any
                 ? new Raw.Text("\b", info.time, fg, FocusOf(fg), hold)
                 : KeyChord.NameOf(vk) is { } name
-                    ? new Raw.Keys(string.Concat(ctrl ? "Ctrl+" : "", alt ? "Alt+" : "", shift ? "Shift+" : "", name), info.time, fg, hold)
+                    ? new Raw.Keys(mods.Prefix + name, info.time, fg, hold)
                     : new Raw.Ignored();
-        if (item is Raw.Ignored) return CallNextHookEx(0, code, wParam, lParam);   // unknown key: let it through, not recorded
+        // Unknown keys and dead keys (ToUnicodeEx returns -1) go through unrecorded.
+        if (item is Raw.Ignored) return CallNextHookEx(0, code, wParam, lParam);
+
+        if (hold) Interlocked.Increment(ref _heldInFlight);
         _queue.TryAdd(item);
-        if (!hold) return CallNextHookEx(0, code, wParam, lParam);
+        if (!hold)
+        {
+            _passedKeys.Add(info.vkCode);
+            return CallNextHookEx(0, code, wParam, lParam);
+        }
         _swallowedKeys.Add(info.vkCode);
         return 1;
     }
+
+    private readonly record struct Modifiers(bool Ctrl, bool Alt, bool Shift, bool Win)
+    {
+        public bool Any => Ctrl || Alt || Shift || Win;
+        public string Prefix => string.Concat(Ctrl ? "Ctrl+" : "", Alt ? "Alt+" : "", Shift ? "Shift+" : "", Win ? "Win+" : "");
+        public IEnumerable<ushort> Keys()
+        {
+            if (Ctrl) yield return 0x11;
+            if (Alt) yield return 0x12;
+            if (Shift) yield return 0x10;
+            if (Win) yield return 0x5B;
+        }
+    }
+
+    private static Modifiers CurrentModifiers() => new(Down(0x11), Down(0x12), Down(0x10), Down(0x5B) || Down(0x5C));
 
     private static bool Down(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
 
@@ -213,6 +269,13 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
 
     private void Work()
     {
+        try { WorkCore(); }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    private void WorkCore()
+    {
         foreach (var raw in _queue.GetConsumingEnumerable())
         {
             try
@@ -238,7 +301,7 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
         finally
         {
             if (!replayed) Replay(c, doubleClick: false);
-            Interlocked.Decrement(ref _clicksInFlight);
+            Interlocked.Decrement(ref _heldInFlight);
         }
     }
 
@@ -265,7 +328,7 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
                 c2.Down.Time - c.UpTime <= GetDoubleClickTime())
             {
                 isDouble = true;
-                Interlocked.Decrement(ref _clicksInFlight);   // the second click is folded into this one
+                Interlocked.Decrement(ref _heldInFlight);   // the second click is folded into this one
             }
             else
             {
@@ -290,7 +353,8 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
             case Raw.Text t:
                 if (t.Held)
                 {
-                    if (t.Chars == "\b") Input.Key(0x08); else Input.Type(t.Chars);
+                    try { if (t.Chars == "\b") Input.Key(0x08); else Input.Type(t.Chars); }
+                    finally { Interlocked.Decrement(ref _heldInFlight); }
                     // The focus seen when the key went down predates the held click; read it again now.
                     var fg = GetForegroundWindow();
                     t = t with { Window = fg, Focus = FocusOf(fg) };
@@ -298,8 +362,15 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
                 HandleText(t);
                 break;
             case Raw.Keys k:
-                if (k.Held) Input.Press(KeyChord.Parse(k.Name));
+                if (k.Held)
+                {
+                    try { Input.Press(KeyChord.Parse(k.Name)); }
+                    finally { Interlocked.Decrement(ref _heldInFlight); }
+                }
                 Add(new RecordedKeys(DateTime.Now, WindowOf(k.Window), k.Name));
+                // Tab, arrows, Enter... may move focus within one window (WPF, browsers): typing after a key
+                // is no longer attributed to the last clicked element.
+                _lastClickSelector = null;
                 _log($"  keys {k.Name}");
                 break;
         }
@@ -331,12 +402,19 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
         }
         else
         {
-            // Focused control with its own window: pick at its center.
-            var (cx, cy) = Win32Window.Bounds(t.Focus).Center;
-            var pick = picker.PickAt(cx, cy, t.Window);
-            sel = pick.Selector.Paths.Count > 0 ? pick.Selector : null;
-            name = pick.Reports.FirstOrDefault(r => r.Verified)?.Name;
-            if (sel is not null) _focusCache[t.Focus] = (sel, name);
+            // A focused child window (Edit, ThunderRT6TextBox): pick at its center and cache by HWND.
+            // A focused top-level window means its controls share that HWND (WPF, browsers, UWP): ask UIA
+            // where the focused element is, and do not cache (the HWND says nothing about the field).
+            var shared = GetAncestor(t.Focus, GA_ROOT) == t.Focus;
+            (int X, int Y)? point = shared ? focusedPoint?.Invoke() : Win32Window.Bounds(t.Focus).Center;
+            sel = null; name = null;
+            if (point is { } p)
+            {
+                var pick = picker.PickAt(p.X, p.Y, t.Window);
+                sel = pick.Selector.Paths.Count > 0 ? pick.Selector : null;
+                name = pick.Reports.FirstOrDefault(r => r.Verified)?.Name;
+                if (sel is not null && !shared) _focusCache[t.Focus] = (sel, name);
+            }
         }
         if (sel is null) { _log($"  typed '{t.Chars}' but the focused element has no selector; not recorded"); return; }
         Add(new RecordedText(DateTime.Now, sel, t.Chars, name));
@@ -358,8 +436,12 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
         };
     }
 
-    private static void Replay(Raw.Click c, bool doubleClick) =>
-        Input.Click(c.Down.X, c.Down.Y, c.Down.Button, doubleClick);
+    /// <summary>Replays with the modifiers held at the original press, then puts the cursor back where the user has moved it.</summary>
+    private static void Replay(Raw.Click c, bool doubleClick)
+    {
+        var mods = c.Down.Modifiers.Keys().ToArray();
+        Input.ClickWithModifiers(c.Down.X, c.Down.Y, c.Down.Button, doubleClick, mods, restoreCursor: true);
+    }
 
     private static void ReplayDrag(Raw.Click c) => Input.Drag(c.Down.X, c.Down.Y, c.UpX, c.UpY, c.Down.Button);
 
@@ -367,7 +449,7 @@ public sealed partial class Recorder(ElementPicker picker, Action<string>? log =
 
     private abstract record Raw
     {
-        public sealed record Press(int X, int Y, MouseButton Button, uint Time, nint Root) : Raw;
+        public sealed record Press(int X, int Y, MouseButton Button, uint Time, nint Root, Modifiers Modifiers) : Raw;
         public sealed record Click(Press Down, int UpX, int UpY, uint UpTime) : Raw;
         /// <param name="Held">Swallowed by the hook (a click was in flight); the worker replays it.</param>
         public sealed record Text(string Chars, uint Time, nint Window, nint Focus, bool Held) : Raw;

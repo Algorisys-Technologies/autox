@@ -72,7 +72,15 @@ the robot tries the paths in order until one finds the element:
 **Record instead of writing.** Run `rpa record --launch C:\path\app.exe`, or use the Record tab in
 Studio, then work in the app. Press **Pause** to stop. Each click is replayed after a short delay while
 the robot captures the element. Typing into a field becomes one `typeText`, and Enter, Tab and shortcuts
-become `press` steps. Drags are replayed but not recorded.
+become `press` steps. Typing into a field records the characters you typed, not the field's final value.
+A later run of typing into the same field continues it (`clearFirst: false`).
+
+Recorder limitations:
+- Drags are replayed but not recorded.
+- Ctrl+click and Shift+click are replayed with the modifier but recorded as plain clicks.
+- Accented characters typed with dead keys are not recorded.
+- If Windows removes the low-level hooks (for example after a long system stall), recording stops silently.
+  Check the event count in Studio, or the log in the terminal.
 
 **Do not write selectors by hand.** Hover over an element and run `rpa pick`. It prints a selector
 with a verified path for every driver that can see the element. To see everything a driver sees in

@@ -6,6 +6,10 @@ namespace Rpa.Drivers.Win32;
 /// <summary>Builds a selector for the element at a screen point, with one verified path per driver that can see it.</summary>
 public sealed class ElementPicker(DriverRegistry registry)
 {
+    /// <summary>Focus lookup from the first driver that offers it (UIA), for the recorder.</summary>
+    public Func<(int X, int Y)?>? FocusedPoint =>
+        registry.All.OfType<IFocusProvider>().FirstOrDefault() is { } f ? f.FocusedElementCenter : null;
+
     /// <summary>Leaf roles that mean "the driver only found a container", so a more precise driver is worth trying.</summary>
     private static readonly HashSet<string> Containers = ["pane", "window", "client", "group", "dialog"];
 

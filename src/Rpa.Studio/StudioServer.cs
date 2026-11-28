@@ -52,7 +52,8 @@ public sealed class StudioServer
     public StudioServer(StudioOptions options)
     {
         _o = options;
-        _workspace = Path.GetFullPath(options.Workspace);
+        // No trailing separator: ResolveFlow appends exactly one ("C:\" or "flows\" would otherwise reject everything).
+        _workspace = Path.TrimEndingDirectorySeparator(Path.GetFullPath(options.Workspace));
         Directory.CreateDirectory(_workspace);
         _runs = new RunManager(options.Registry, Path.Combine(_workspace, "runs"));
         Token = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
@@ -121,9 +122,15 @@ public sealed class StudioServer
         api.MapGet("/schema", () => Results.Text(Flow.JsonSchema().ToJsonString(), "application/schema+json"));
 
         // ---- flows
-        api.MapGet("/flows", () => Directory.EnumerateFiles(_workspace, "*.flow.json", SearchOption.AllDirectories)
-            .Where(f => !f.StartsWith(Path.Combine(_workspace, "runs"), StringComparison.OrdinalIgnoreCase))
+        api.MapGet("/flows", () => Directory.EnumerateFiles(_workspace, "*.flow.json", new EnumerationOptions
+            {
+                RecurseSubdirectories = true,
+                IgnoreInaccessible = true,                       // e.g. legacy junctions under Documents
+                AttributesToSkip = FileAttributes.ReparsePoint,  // do not follow links out of the workspace
+            })
+            .Where(f => !f.StartsWith(Path.Combine(_workspace, "runs") + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             .Order(StringComparer.OrdinalIgnoreCase)
+            .ToList()   // enumerate before responding, so errors cannot cut the JSON short
             .Select(f =>
             {
                 var rel = Path.GetRelativePath(_workspace, f).Replace('\\', '/');
@@ -195,7 +202,7 @@ public sealed class StudioServer
 
         api.MapGet("/inspect", (string hwnd, string? driver, int? depth) =>
         {
-            var h = (nint)Convert.ToInt64(hwnd, 16);
+            if (ParseHwnd(hwnd) is not { } h) return Results.BadRequest(new { error = "hwnd must be hex, e.g. 0x1A2B." });
             var ranked = _o.Registry.Rank(h);
             var d = driver is not null ? _o.Registry.Get(driver) : ranked.FirstOrDefault().Driver;
             if (d?.GetRoot(h) is not { } root) return Results.NotFound(new { error = "No driver could attach to this window." });
@@ -225,7 +232,8 @@ public sealed class StudioServer
                 if (_recorder?.IsRecording == true) return Results.Conflict(new { error = "Already recording." });
                 _recorder?.Dispose();
                 _recorded = null;
-                _recorder = new Recorder(new ElementPicker(_o.Registry));
+                var picker = new ElementPicker(_o.Registry);
+                _recorder = new Recorder(picker, focusedPoint: picker.FocusedPoint);
                 var rec = _recorder;
                 rec.StopRequested += () => StopRecording(rec);
                 rec.Start();
@@ -248,7 +256,8 @@ public sealed class StudioServer
             nint hwnd = 0;
             if (p.Hwnd is { } hs && p.ClientX is { } cx && p.ClientY is { } cy)
             {
-                hwnd = (nint)Convert.ToInt64(hs, 16);
+                if (ParseHwnd(hs) is not { } parsed) return Results.BadRequest(new { error = "hwnd must be hex, e.g. 0x1A2B." });
+                hwnd = parsed;
                 (x, y) = ElementPicker.ClientToScreen(hwnd, cx, cy);
             }
             else
@@ -272,6 +281,10 @@ public sealed class StudioServer
         lock (_recordLock)
             if (ReferenceEquals(rec, _recorder) && _recorded is null) _recorded = RecordingBuilder.Build(events);
     }
+
+    private static nint? ParseHwnd(string s) =>
+        long.TryParse(s.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? s[2..] : s,
+            System.Globalization.NumberStyles.HexNumber, null, out var v) ? (nint)v : null;
 
     /// <summary>Workspace-relative *.flow.json path, or null when it would leave the workspace.</summary>
     private string? ResolveFlow(string? file)
@@ -316,6 +329,7 @@ public sealed class StudioServer
 /// <summary>Runs flows one at a time and fans out their log and step events to any number of listeners.</summary>
 internal sealed class RunManager(DriverRegistry registry, string runsDirectory)
 {
+    private const int MaxRuns = 50;
     private readonly ConcurrentDictionary<string, StudioRun> _runs = new();
     private readonly Lock _gate = new();
     private StudioRun? _active;
@@ -330,8 +344,13 @@ internal sealed class RunManager(DriverRegistry registry, string runsDirectory)
             if (_active is { Done: false }) return null;
             var flow = Flow.FromJson(File.ReadAllText(flowPath));
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
-            var run = new StudioRun(id, flow, flowPath, Path.Combine(runsDirectory, $"{flow.Name}-{id}"));
+            // The flow name is user text: keep only safe characters for the folder name.
+            var safe = new string(flow.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
+            var run = new StudioRun(id, flow, flowPath, Path.Combine(runsDirectory, $"{(safe.Length > 0 ? safe[..Math.Min(safe.Length, 60)] : "flow")}-{id}"));
             _runs[id] = run;
+            // Keep the last runs only (their artifacts stay on disk).
+            foreach (var old in _runs.Values.Where(r => r.Done).OrderByDescending(r => r.Started).Skip(MaxRuns).ToList())
+                _runs.TryRemove(old.Id, out _);
             _active = run;
             run.Start(registry, vars);
             return run;
@@ -354,11 +373,15 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
     public string ArtifactsDirectory => artifactsDirectory;
     public bool Done { get; private set; }
 
-    public void Cancel() => _cts.Cancel();
+    public void Cancel()
+    {
+        try { _cts.Cancel(); } catch (ObjectDisposedException) { /* already finished */ }
+    }
 
     public void Start(DriverRegistry registry, Dictionary<string, string> vars)
     {
-        // Real input needs a thread that is not blocked by the web server; COM (UIA/MSAA) is happy on a dedicated thread.
+        // A dedicated thread keeps the run off the web server's request threads. The runner awaits, so later
+        // steps continue on thread-pool (MTA) threads; UIA and MSAA work from MTA.
         var thread = new Thread(() =>
         {
             try
@@ -380,8 +403,8 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
             }
             Done = true;
             Publish("done", Summary());
+            _cts.Dispose();
         }) { IsBackground = true, Name = $"rpa-run-{id}" };
-        thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }
 
@@ -407,7 +430,7 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
             Task changed;
             lock (_lock)
             {
-                batch = _events.Skip(sent).ToArray();
+                batch = _events.GetRange(sent, _events.Count - sent).ToArray();
                 changed = _changed.Task;
             }
             foreach (var e in batch) yield return e;

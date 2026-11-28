@@ -66,6 +66,21 @@ public class RecordingBuilderTests
     }
 
     [Fact]
+    public void Later_typing_into_the_same_field_does_not_clear_it()
+    {
+        var steps = RecordingBuilder.Build(
+        [
+            new RecordedText(T0, Sel("first"), "Jon", "First"),
+            new RecordedKeys(T0.AddMilliseconds(100), Win, "Left"),
+            new RecordedText(T0.AddMilliseconds(200), Sel("first"), "h", "First"),
+        ]);
+        Assert.True(Assert.IsType<TypeTextStep>(steps[0]).ClearFirst);
+        var second = Assert.IsType<TypeTextStep>(steps[2]);
+        Assert.Equal("h", second.Text);
+        Assert.False(second.ClearFirst);
+    }
+
+    [Fact]
     public void Double_and_right_clicks_are_kept()
     {
         var steps = RecordingBuilder.Build(
