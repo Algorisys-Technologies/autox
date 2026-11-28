@@ -215,6 +215,51 @@ snip.SetAction(pr =>
 });
 root.Subcommands.Add(snip);
 
+// rpa agent --server URL --token T [--base dir] [--work dir]
+var agentServerOpt = new Option<string>("--server") { Description = "Orchestrator URL, e.g. https://rpa.example.local", Required = true };
+var agentTokenOpt = new Option<string?>("--token") { Description = "Robot token (or set RPA_ROBOT_TOKEN)." };
+var agentBaseOpt = new Option<DirectoryInfo?>("--base") { Description = "Folder that relative paths in flows resolve against (apps, data files). Default: the current folder." };
+var agentWorkOpt = new Option<DirectoryInfo?>("--work") { Description = "Folder for job working files and artifacts. Default: %LOCALAPPDATA%\\rpa\\jobs." };
+var agentCmd = new Command("agent", "Run as a robot: take jobs from an orchestrator and run them.") { agentServerOpt, agentTokenOpt, agentBaseOpt, agentWorkOpt };
+agentCmd.SetAction(async (pr, ct) =>
+{
+    var token = pr.GetValue(agentTokenOpt) ?? Environment.GetEnvironmentVariable("RPA_ROBOT_TOKEN");
+    if (string.IsNullOrEmpty(token)) { Console.Error.WriteLine("Pass --token or set RPA_ROBOT_TOKEN."); return 1; }
+    var server = pr.GetValue(agentServerOpt)!.TrimEnd('/') + "/";
+    var baseDir = pr.GetValue(agentBaseOpt)?.FullName ?? Environment.CurrentDirectory;
+    var work = pr.GetValue(agentWorkOpt)?.FullName
+        ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "rpa", "jobs");
+
+    var client = new Rpa.Agent.AgentClient(new HttpClient { BaseAddress = new Uri(server) }, token);
+    var loop = new Rpa.Agent.AgentLoop(client, async (job, dir, log, jobCt) =>
+    {
+        var flow = Flow.FromJson(job.FlowJson);
+        var artifacts = Path.Combine(dir, "artifacts");
+        var desktop = new Win32Desktop { BaseDirectory = baseDir };
+        var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop, log, artifacts, handlers: handlers, baseDirectory: baseDir);
+        var secrets = job.Secrets.ToDictionary(kv => kv.Key, kv => (object?)kv.Value, StringComparer.OrdinalIgnoreCase);
+        var result = await runner.RunAsync(flow, job.Vars, jobCt, new Dictionary<string, object?> { ["secrets"] = secrets });
+
+        Directory.CreateDirectory(artifacts);
+        var report = new
+        {
+            success = result.Success, error = result.Error, elapsedMs = (long)result.Elapsed.TotalMilliseconds,
+            // Never report secrets back.
+            variables = result.Variables.Where(kv => !kv.Key.Equals("secrets", StringComparison.OrdinalIgnoreCase))
+                .ToDictionary(kv => kv.Key, kv => Variables.ToText(kv.Value)),
+            steps = result.Steps.Select(st => new { st.Id, st.Type, st.Label, status = st.Status.ToString(), elapsedMs = (long)st.Elapsed.TotalMilliseconds, st.Error,
+                screenshot = st.Screenshot is null ? null : Path.GetFileName(st.Screenshot) }),
+        };
+        var json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        await File.WriteAllTextAsync(Path.Combine(artifacts, "result.json"), json, jobCt);
+        return new Rpa.Agent.AgentRunResult(result.Success, result.Error, JsonDocument.Parse(json).RootElement,
+            Directory.GetFiles(artifacts));
+    }, work, Console.WriteLine);
+    await loop.RunAsync(ct);
+    return 0;
+});
+root.Subcommands.Add(agentCmd);
+
 // rpa validate flow.json
 var flowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };
 var validate = new Command("validate", "Parse and validate a flow without running it.") { flowArg };

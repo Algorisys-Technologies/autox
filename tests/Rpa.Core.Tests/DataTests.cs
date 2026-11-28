@@ -98,12 +98,12 @@ public sealed class DataTests : IDisposable
     }
 
     [Fact]
-    public void Unknown_step_type_without_handler_fails_clearly()
+    public async Task Unknown_step_type_without_handler_fails_clearly()
     {
         var desktop = new NoDesktop();
         var runner = new FlowRunner(new SelectorEngine(new DriverRegistry(), desktop), desktop);
         var flow = Flow.FromJson("""{ "name": "t", "steps": [ { "type": "readTable", "file": "x.csv", "into": "x" } ] }""");
-        var r = runner.RunAsync(flow).GetAwaiter().GetResult();
+        var r = await runner.RunAsync(flow, ct: TestContext.Current.CancellationToken);
         Assert.False(r.Success);
         Assert.Contains("needs a handler", r.Error);
     }

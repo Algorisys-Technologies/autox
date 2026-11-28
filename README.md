@@ -3,7 +3,8 @@
 A generic desktop automation (RPA) robot for Windows apps, including legacy apps with windowless
 and owner-drawn controls (VB6, Delphi, MFC). It is developed on Ubuntu and tested in a Windows VM.
 
-See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases, and [docs/FLOWS.md](docs/FLOWS.md) for writing flows.
+See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases, [docs/FLOWS.md](docs/FLOWS.md) for writing flows,
+and [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for running robots from a central server.
 
 ## Layout
 
@@ -17,6 +18,10 @@ src/Rpa.Drivers.Vision   OCR (Windows.Media.Ocr) over a window capture: last-res
 src/Rpa.Cli              rpa.exe: drivers | windows | inspect | hook | pick | record | validate | run | studio
 src/Rpa.Studio           local API for Studio (127.0.0.1 + per-session token)
 studio/                  Studio web UI: React + CodeMirror (flows, editor, run, record, pick, inspect)
+src/Rpa.Data             data steps: Excel (ClosedXML) and CSV
+src/Rpa.Browser          browser steps over the Chrome DevTools Protocol (Edge, Chrome)
+src/Rpa.Orchestrator     central server: flows, robots, jobs, schedules, vault, web console (SQLite)
+src/Rpa.Agent            robot side: rpa agent
 native/gdihook           C++ hook DLL, x86 + x64 (MinHook): ExtTextOut/TextOut/DrawText/BitBlt -> text map
 native/inject            per-arch injector (CreateRemoteThread + LoadLibraryW)
 fixtures/                test apps: Win32 (x86/x64) with windowless painted controls, WinForms
@@ -54,6 +59,7 @@ rpa pick --title "RPA Fixture*" --client 150,59      # same, scripted: a point i
 rpa record [--launch app.exe] [--out f.flow.json]    # record clicks and typing; Pause stops
 rpa snip --title "App*" --client x,y,w,h --out a.png # reference image for findImage
 rpa studio [--workspace dir] [--port 5170]           # web UI: edit, run, record, pick, inspect
+rpa agent --server URL --token T [--base dir]        # run as a robot for an orchestrator
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
                   [--artifacts dir | --no-artifacts] # result.json + a screenshot of each failed step (default: runs/<flow>-<time>)

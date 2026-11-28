@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- Central server: flow library, robots, job queue, schedules, credential vault, run history. Runs on Linux or Windows. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>rpa-orchestrator</AssemblyName>
+    <RootNamespace>Rpa.Orchestrator</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Cronos" />
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+  </ItemGroup>
+</Project>

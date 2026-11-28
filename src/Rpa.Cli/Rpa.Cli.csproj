@@ -19,5 +19,6 @@
     <ProjectReference Include="..\Rpa.Drivers.Vision\Rpa.Drivers.Vision.csproj" />
     <ProjectReference Include="..\Rpa.Data\Rpa.Data.csproj" />
     <ProjectReference Include="..\Rpa.Browser\Rpa.Browser.csproj" />
+    <ProjectReference Include="..\Rpa.Agent\Rpa.Agent.csproj" />
   </ItemGroup>
 </Project>

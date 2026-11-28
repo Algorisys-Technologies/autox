@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Robot side of the orchestrator: claims jobs, streams logs, honors cancellation, uploads results. Platform-neutral. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+  </ItemGroup>
+</Project>

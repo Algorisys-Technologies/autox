@@ -5,6 +5,7 @@
 #   out/native/      rpa-gdihook-{x86,x64}.dll, rpa-inject-{x86,x64}.exe
 #   out/fixtures/    fixture-win32-x86.exe, fixture-win32-x64.exe, fixture-winforms.exe
 #   out/studio/      Studio web UI (served by `rpa studio`)
+#   out/orchestrator/ rpa-orchestrator (framework-dependent, runs on Linux or Windows: dotnet rpa-orchestrator.dll)
 #   out/vm/          guest-side PowerShell scripts
 #   out/samples/     sample flows
 #
@@ -24,6 +25,8 @@ dotnet build Rpa.slnx -c Release -warnaserror:false --nologo -v quiet
 if [[ $SKIP_TESTS == 0 ]]; then
   echo "== core tests (run on Linux)"
   dotnet test --project tests/Rpa.Core.Tests -c Release --no-build
+  echo "== orchestrator integration tests"
+  dotnet test --project tests/Rpa.Orchestrator.Tests -c Release --no-build
   echo "== native text-map tests (host g++)"
   mkdir -p build/host
   g++ -std=c++20 -Wall -Wextra -O1 -o build/host/textmap_test tests/native/textmap_test.cpp
@@ -32,6 +35,9 @@ fi
 
 echo "== publish rpa.exe (win-x64, self-contained=$SC)"
 dotnet publish src/Rpa.Cli -c Release -r win-x64 --self-contained $SC -o out/rpa --nologo -v quiet
+
+echo "== publish orchestrator (portable)"
+dotnet publish src/Rpa.Orchestrator -c Release -o out/orchestrator --nologo -v quiet
 
 echo "== publish WinForms fixture"
 dotnet publish fixtures/winforms-form -c Release -r win-x64 --self-contained $SC \

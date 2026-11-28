@@ -20,11 +20,15 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
     private readonly List<IStepHandler> _handlers = handlers?.ToList() ?? [];
     private readonly string _baseDirectory = baseDirectory ?? Environment.CurrentDirectory;
 
-    public async Task<FlowResult> RunAsync(Flow flow, IReadOnlyDictionary<string, string>? inputs = null, CancellationToken ct = default)
+    /// <param name="inputs">Text values that override the flow's variables (--var, job variables).</param>
+    /// <param name="objects">Structured values, e.g. the orchestrator's "secrets" object.</param>
+    public async Task<FlowResult> RunAsync(Flow flow, IReadOnlyDictionary<string, string>? inputs = null, CancellationToken ct = default,
+        IReadOnlyDictionary<string, object?>? objects = null)
     {
         var vars = new Variables();
         foreach (var (k, v) in flow.Variables) vars[k] = Variables.FromJson(v);
         if (inputs is not null) foreach (var (k, v) in inputs) vars[k] = v;
+        if (objects is not null) foreach (var (k, v) in objects) vars[k] = v;
 
         _records = [];
         var sw = Stopwatch.StartNew();

@@ -4,6 +4,7 @@
     <Project Path="fixtures/winforms-form/WinFormsForm.csproj" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="src/Rpa.Agent/Rpa.Agent.csproj" />
     <Project Path="src/Rpa.Browser/Rpa.Browser.csproj" />
     <Project Path="src/Rpa.Cli/Rpa.Cli.csproj" />
     <Project Path="src/Rpa.Core/Rpa.Core.csproj" />
@@ -13,9 +14,11 @@
     <Project Path="src/Rpa.Drivers.Uia/Rpa.Drivers.Uia.csproj" />
     <Project Path="src/Rpa.Drivers.Vision/Rpa.Drivers.Vision.csproj" />
     <Project Path="src/Rpa.Drivers.Win32/Rpa.Drivers.Win32.csproj" />
+    <Project Path="src/Rpa.Orchestrator/Rpa.Orchestrator.csproj" />
     <Project Path="src/Rpa.Studio/Rpa.Studio.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Rpa.Core.Tests/Rpa.Core.Tests.csproj" />
+    <Project Path="tests/Rpa.Orchestrator.Tests/Rpa.Orchestrator.Tests.csproj" />
   </Folder>
 </Solution>
