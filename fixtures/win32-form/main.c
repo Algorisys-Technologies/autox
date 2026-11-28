@@ -84,6 +84,16 @@ static void Paint(HWND hwnd) {
     SetBkMode(dc, TRANSPARENT);
     TextOutW(dc, 16, 210, g_status, (int)wcslen(g_status));   // TextOut path, also hooked
 
+    // ANSI text drawn at the current position (TA_UPDATECP), in two calls: the hook must place the
+    // second part after the first and the robot must read them as one line.
+    {
+        UINT oldAlign = SetTextAlign(dc, TA_UPDATECP | TA_TOP | TA_LEFT);
+        MoveToEx(dc, 340, 210, NULL);
+        TextOutA(dc, 0, 0, "CP text ", 8);
+        TextOutA(dc, 0, 0, "continues", 9);
+        SetTextAlign(dc, oldAlign);
+    }
+
     SelectObject(dc, old);
     EndPaint(hwnd, &ps);
 }

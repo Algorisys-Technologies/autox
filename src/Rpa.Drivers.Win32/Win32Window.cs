@@ -3,6 +3,12 @@ using static Rpa.Drivers.Win32.NativeMethods;
 namespace Rpa.Drivers.Win32;
 
 /// <summary>Read-only helpers for any HWND. Shared by other drivers (UIA, GDI hook) for window matching.</summary>
+/// <summary>Client (window DPI space) to physical screen: screen = origin + client * scale.</summary>
+public readonly record struct ClientMapping(int OriginX, int OriginY, double Scale)
+{
+    public (int X, int Y) Map(int x, int y) => (OriginX + (int)Math.Round(x * Scale), OriginY + (int)Math.Round(y * Scale));
+}
+
 public static class Win32Window
 {
     private const uint TextTimeoutMs = 500;
@@ -89,9 +95,29 @@ public static class Win32Window
 
     public static bool IsDescendant(nint ancestor, nint hwnd) => ancestor == hwnd || IsChild(ancestor, hwnd);
 
-    /// <summary>Asks the window and its children to repaint everything (frame included), now.</summary>
+    /// <summary>
+    /// Asks the window and its children to repaint everything (frame included). Asynchronous on purpose:
+    /// RDW_UPDATENOW would make the robot wait for the app's UI thread, forever if it is hung.
+    /// </summary>
     public static void Repaint(nint hwnd) =>
-        RedrawWindow(hwnd, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME | RDW_UPDATENOW);
+        RedrawWindow(hwnd, 0, 0, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_FRAME);
+
+    /// <summary>
+    /// Maps client coordinates in the window's own DPI space (what the app draws with, and what the GDI hook
+    /// reports) to physical screen pixels (what the robot, which is per-monitor DPI aware, clicks with).
+    /// Scale = monitor DPI / window DPI: monitor/96 for DPI-unaware apps (most VB6, Delphi and MFC apps),
+    /// monitor/system for system-aware apps, 1 for per-monitor-aware apps.
+    /// </summary>
+    public static ClientMapping ClientToScreenMapping(nint hwnd)
+    {
+        var (ox, oy) = ClientOrigin(hwnd);   // physical: the robot is per-monitor aware
+        var windowDpi = GetDpiForWindow(hwnd);
+        var monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        var scale = 1.0;
+        if (windowDpi > 0 && monitor != 0 && GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, out var monitorDpi, out _) == 0 && monitorDpi > 0)
+            scale = monitorDpi / (double)windowDpi;
+        return new ClientMapping(ox, oy, scale);
+    }
 
     public static int ControlId(nint hwnd) => GetDlgCtrlID(hwnd);
 

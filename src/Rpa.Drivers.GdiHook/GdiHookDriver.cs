@@ -76,13 +76,15 @@ internal sealed class GdiWindowElement(nint hwnd, int pid, GdiHookClient client)
     private List<GdiTextElement> Lines()
     {
         if (_lines is not null) return _lines;
-        var origins = new Dictionary<nint, (int X, int Y)>();
+        var mappings = new Dictionary<nint, ClientMapping>();
         var runs = client.Snapshot(pid)
             .Where(r => Win32Window.IsDescendant(hwnd, r.Window) && Win32Window.IsVisible(r.Window))
             .Select(r =>
             {
-                if (!origins.TryGetValue(r.Window, out var o)) origins[r.Window] = o = Win32Window.ClientOrigin(r.Window);
-                return new TextRun(r.Window, new Rect(o.X + r.Left, o.Y + r.Top, r.Right - r.Left, r.Bottom - r.Top), r.Text);
+                if (!mappings.TryGetValue(r.Window, out var m)) mappings[r.Window] = m = Win32Window.ClientToScreenMapping(r.Window);
+                var (l, t) = m.Map(r.Left, r.Top);
+                var (rr, b) = m.Map(r.Right, r.Bottom);
+                return new TextRun(r.Window, new Rect(l, t, rr - l, b - t), r.Text);
             });
         _lines = TextRunMerger.MergeLines(runs)
             .Select(l => (Line: l, Text: l.Text.Trim()))

@@ -23,6 +23,8 @@
 #include <MinHook.h>
 
 #include <atomic>
+#include <cmath>
+#include <mutex>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -41,8 +43,11 @@ constexpr const char* kArch = "x64";
 constexpr const char* kArch = "x86";
 #endif
 
-rpa::TextMap g_map;
+// Heap-allocated and never freed: hooks can still run while the process exits (other DLLs' detach code
+// draws or deletes DCs) after this DLL's static destructors would have run. See g_shutdown.
+rpa::TextMap& g_map = *new rpa::TextMap();
 std::atomic<bool> g_installed{false};
+std::atomic<bool> g_shutdown{false};   // set in DLL_PROCESS_DETACH: every hook becomes a pass-through
 std::atomic<int> g_hookCount{0};
 
 // Re-entrancy: ExtTextOutA calls ExtTextOutW, the gdi32 stub calls gdi32full, and our own
@@ -56,6 +61,9 @@ struct Internal {
     Internal() { t_internal = true; }
     ~Internal() { t_internal = false; }
 };
+
+/// False while the process is shutting down: hooks must not touch any state then.
+inline bool Active() { return !g_shutdown.load(std::memory_order_relaxed); }
 
 // ---------------------------------------------------------------- coordinate helpers
 
@@ -93,17 +101,69 @@ rpa::Box ToSurface(HDC dc, const Target& t, int x1, int y1, int x2, int y2) {
     return rpa::Box::normalized(p[0].x, p[0].y, p[1].x, p[1].y).offset(t.dx, t.dy);
 }
 
-// ---------------------------------------------------------------- glyph-index decoding
+/// Length of a logical vector in device units. Magnitude only: works in y-up mapping modes too.
+int DeviceLength(HDC dc, int lx, int ly) {
+    POINT p[2] = {{0, 0}, {lx, ly}};
+    LPtoDP(dc, p, 2);
+    const double dx = p[1].x - p[0].x, dy = p[1].y - p[0].y;
+    return static_cast<int>(std::lround(std::sqrt(dx * dx + dy * dy)));
+}
+
+/// Reference point for a text call. With TA_UPDATECP, GDI draws at the current position and then
+/// advances it, so this must be read before the original function runs.
+POINT StartPoint(HDC dc, int x, int y) {
+    POINT p{x, y};
+    if (GetTextAlign(dc) & TA_UPDATECP) GetCurrentPositionEx(dc, &p);
+    return p;
+}
+
+// ---------------------------------------------------------------- text decoding
+
+/// Code page GDI uses for the A functions with the font selected into dc (its charset, not the system ANSI page).
+UINT CodePageOf(HDC dc) {
+    const int charset = GetTextCharsetInfo(dc, nullptr, 0);
+    if (charset == SYMBOL_CHARSET) return CP_SYMBOL;
+    CHARSETINFO csi{};
+    if (charset != DEFAULT_CHARSET && TranslateCharsetInfo(reinterpret_cast<DWORD*>(static_cast<ULONG_PTR>(charset)), &csi, TCI_SRCCHARSET))
+        return csi.ciACP;
+    return CP_ACP;
+}
+
+std::wstring Widen(HDC dc, const char* s, int count) {
+    if (!s) return {};
+    if (count < 0) count = static_cast<int>(strlen(s));
+    UINT cp = dc ? CodePageOf(dc) : CP_ACP;
+    if (cp == CP_SYMBOL) {   // symbol fonts: bytes map to the U+F0xx private-use block, as Windows does
+        std::wstring w(count, L'\0');
+        for (int i = 0; i < count; ++i) w[i] = static_cast<wchar_t>(0xF000 | static_cast<unsigned char>(s[i]));
+        return w;
+    }
+    int n = MultiByteToWideChar(cp, 0, s, count, nullptr, 0);
+    if (n <= 0) { cp = CP_ACP; n = MultiByteToWideChar(cp, 0, s, count, nullptr, 0); }
+    std::wstring w(n > 0 ? n : 0, L'\0');
+    if (n > 0) MultiByteToWideChar(cp, 0, s, count, w.data(), n);
+    return w;
+}
+
+/// Identity of a font for the glyph cache. HFONT values are reused after DeleteObject, so the
+/// handle alone would decode text with a previous font's table.
+std::wstring FontKey(HFONT font) {
+    LOGFONTW lf{};
+    if (!GetObjectW(font, sizeof lf, &lf)) return L"?";
+    wchar_t buf[96];
+    swprintf(buf, 96, L"|%ld|%ld|%ld|%d|%d|%d|%d", lf.lfHeight, lf.lfWidth, lf.lfWeight, lf.lfItalic, lf.lfCharSet, lf.lfQuality, lf.lfPitchAndFamily);
+    return std::wstring(lf.lfFaceName) + buf;
+}
 
 /// ETO_GLYPH_INDEX text (Uniscribe, some DrawText paths) holds glyph ids. Map them back to characters
 /// with a per-font reverse table built from GetGlyphIndicesW over common ranges.
 std::wstring DecodeGlyphs(HDC dc, const WORD* glyphs, UINT count) {
-    static std::mutex mu;
-    static std::unordered_map<HFONT, std::unordered_map<WORD, wchar_t>> cache;
+    static std::mutex& mu = *new std::mutex();
+    static auto& cache = *new std::unordered_map<std::wstring, std::unordered_map<WORD, wchar_t>>();
 
-    HFONT font = static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT));
+    const std::wstring key = FontKey(static_cast<HFONT>(GetCurrentObject(dc, OBJ_FONT)));
     std::lock_guard lock(mu);
-    auto it = cache.find(font);
+    auto it = cache.find(key);
     if (it == cache.end()) {
         if (cache.size() > 64) cache.clear();
         std::unordered_map<WORD, wchar_t> reverse;
@@ -116,7 +176,7 @@ std::wstring DecodeGlyphs(HDC dc, const WORD* glyphs, UINT count) {
             for (size_t i = 0; i < chars.size(); ++i)
                 if (idx[i] != 0xFFFF && !reverse.contains(idx[i])) reverse[idx[i]] = chars[i];
         }
-        it = cache.emplace(font, std::move(reverse)).first;
+        it = cache.emplace(key, std::move(reverse)).first;
     }
     std::wstring out;
     out.reserve(count);
@@ -129,15 +189,18 @@ std::wstring DecodeGlyphs(HDC dc, const WORD* glyphs, UINT count) {
 
 // ---------------------------------------------------------------- recording
 
-void RecordText(HDC dc, int x, int y, UINT options, const wchar_t* text, UINT count, const INT* dx, bool glyphs) {
-    if (!text || count == 0 || t_internal) return;
+/// Records one text call. (x, y) is the reference point from StartPoint, read before drawing.
+/// Alignment is applied in device space with magnitudes, so y-up mapping modes (MM_LOENGLISH, MM_TWIPS)
+/// still give a box around the text.
+void RecordText(HDC dc, POINT ref, UINT options, const wchar_t* text, UINT count, const INT* dx, bool glyphs) {
+    if (!text || count == 0 || t_internal || !Active()) return;
     Internal guard;
     Target t = TargetOf(dc);
     if (!t.ok) return;
 
     std::wstring s = glyphs ? DecodeGlyphs(dc, reinterpret_cast<const WORD*>(text), count) : std::wstring(text, count);
 
-    // Width: sum of the advance array when given (more exact), otherwise measure.
+    // Logical extent: sum of the advance array when given (more exact), otherwise measured.
     SIZE size{};
     if (glyphs) GetTextExtentPointI(dc, reinterpret_cast<WORD*>(const_cast<wchar_t*>(text)), static_cast<int>(count), &size);
     else GetTextExtentPoint32W(dc, text, static_cast<int>(count), &size);
@@ -148,39 +211,30 @@ void RecordText(HDC dc, int x, int y, UINT options, const wchar_t* text, UINT co
         size.cx = w;
     }
 
+    POINT p = ref;
+    LPtoDP(dc, &p, 1);
+    const int w = DeviceLength(dc, size.cx, 0);
+    const int h = DeviceLength(dc, 0, size.cy);
+    int x = p.x, y = p.y;
+
     const UINT align = GetTextAlign(dc);
-    if (align & TA_UPDATECP) {
-        POINT cp{};
-        GetCurrentPositionEx(dc, &cp);
-        x = cp.x;
-        y = cp.y;
-    }
-    if ((align & TA_CENTER) == TA_CENTER) x -= size.cx / 2;
-    else if (align & TA_RIGHT) x -= size.cx;
+    if ((align & TA_CENTER) == TA_CENTER) x -= w / 2;
+    else if (align & TA_RIGHT) x -= w;
     if ((align & TA_BASELINE) == TA_BASELINE) {
         TEXTMETRICW tm{};
         GetTextMetricsW(dc, &tm);
-        y -= tm.tmAscent;
+        y -= DeviceLength(dc, 0, tm.tmAscent);
     } else if (align & TA_BOTTOM) {
-        y -= size.cy;
+        y -= h;
     }
 
-    g_map.add(t.surface, ToSurface(dc, t, x, y, x + size.cx, y + size.cy), std::move(s));
+    g_map.add(t.surface, rpa::Box{x, y, x + w, y + h}.offset(t.dx, t.dy), std::move(s));
     if (t_drawTextDepth > 0) ++t_capturedInDrawText;
-}
-
-std::wstring Widen(const char* s, int count) {
-    if (!s) return {};
-    if (count < 0) count = static_cast<int>(strlen(s));
-    const int n = MultiByteToWideChar(CP_ACP, 0, s, count, nullptr, 0);
-    std::wstring w(n, L'\0');
-    MultiByteToWideChar(CP_ACP, 0, s, count, w.data(), n);
-    return w;
 }
 
 /// DrawText fallback: only used when DrawText drew through a path we did not see.
 void RecordDrawText(HDC dc, const std::wstring& text, const RECT* rc, UINT format) {
-    if (!rc || text.empty() || t_internal || (format & DT_CALCRECT)) return;
+    if (!rc || text.empty() || t_internal || (format & DT_CALCRECT) || !Active()) return;
     Internal guard;
     Target t = TargetOf(dc);
     if (!t.ok) return;
@@ -196,14 +250,14 @@ void RecordDrawText(HDC dc, const std::wstring& text, const RECT* rc, UINT forma
 }
 
 void ClearArea(HDC dc, const RECT* rc) {
-    if (!rc || t_internal) return;
+    if (!rc || t_internal || !Active()) return;
     Internal guard;
     Target t = TargetOf(dc);
     if (t.ok) g_map.clear(t.surface, ToSurface(dc, t, rc->left, rc->top, rc->right, rc->bottom));
 }
 
 void RecordBlit(HDC dst, int x, int y, int w, int h, HDC src, int xs, int ys, int ws, int hs) {
-    if (t_internal || !src || !dst) return;
+    if (t_internal || !src || !dst || !Active()) return;
     Internal guard;
     Target d = TargetOf(dst);
     if (!d.ok) return;
@@ -252,23 +306,33 @@ struct Depth {
 };
 
 BOOL DoExtTextOutW(ExtTextOutW_t orig, HDC dc, int x, int y, UINT o, const RECT* rc, LPCWSTR s, UINT n, const INT* dx) {
+    if (!Active()) return orig(dc, x, y, o, rc, s, n, dx);
     const bool outer = t_textDepth == 0;
     Depth d;
-    if (outer && (o & ETO_OPAQUE) && rc) ClearArea(dc, rc);
+    POINT ref{x, y};
+    if (outer) {
+        ref = StartPoint(dc, x, y);
+        if ((o & ETO_OPAQUE) && rc) ClearArea(dc, rc);
+    }
     BOOL ok = orig(dc, x, y, o, rc, s, n, dx);
-    if (ok && outer) RecordText(dc, x, y, o, s, n, dx, (o & ETO_GLYPH_INDEX) != 0);
+    if (ok && outer) RecordText(dc, ref, o, s, n, dx, (o & ETO_GLYPH_INDEX) != 0);
     return ok;
 }
 
 BOOL DoExtTextOutA(ExtTextOutA_t orig, HDC dc, int x, int y, UINT o, const RECT* rc, LPCSTR s, UINT n, const INT* dx) {
+    if (!Active()) return orig(dc, x, y, o, rc, s, n, dx);
     const bool outer = t_textDepth == 0;
     Depth d;
-    if (outer && (o & ETO_OPAQUE) && rc) ClearArea(dc, rc);
+    POINT ref{x, y};
+    if (outer) {
+        ref = StartPoint(dc, x, y);
+        if ((o & ETO_OPAQUE) && rc) ClearArea(dc, rc);
+    }
     BOOL ok = orig(dc, x, y, o, rc, s, n, dx);
     if (ok && outer && !(o & ETO_GLYPH_INDEX)) {
-        std::wstring w = Widen(s, static_cast<int>(n));
+        std::wstring w = Widen(dc, s, static_cast<int>(n));
         // dx is per byte for DBCS; only trust it when the conversion is 1:1.
-        RecordText(dc, x, y, o, w.c_str(), static_cast<UINT>(w.size()), w.size() == n ? dx : nullptr, false);
+        RecordText(dc, ref, o, w.c_str(), static_cast<UINT>(w.size()), w.size() == n ? dx : nullptr, false);
     }
     return ok;
 }
@@ -279,27 +343,31 @@ BOOL WINAPI H_ExtTextOutA(HDC dc, int x, int y, UINT o, const RECT* rc, LPCSTR s
 BOOL WINAPI H_ExtTextOutA_full(HDC dc, int x, int y, UINT o, const RECT* rc, LPCSTR s, UINT n, const INT* dx) { return DoExtTextOutA(o_ExtTextOutA_full, dc, x, y, o, rc, s, n, dx); }
 
 BOOL WINAPI H_TextOutW(HDC dc, int x, int y, LPCWSTR s, int n) {
+    if (!Active()) return o_TextOutW(dc, x, y, s, n);
     const bool outer = t_textDepth == 0;
     Depth d;
+    const POINT ref = outer ? StartPoint(dc, x, y) : POINT{x, y};
     BOOL ok = o_TextOutW(dc, x, y, s, n);
-    if (ok && outer && n > 0) RecordText(dc, x, y, 0, s, static_cast<UINT>(n), nullptr, false);
+    if (ok && outer && n > 0) RecordText(dc, ref, 0, s, static_cast<UINT>(n), nullptr, false);
     return ok;
 }
 
 BOOL WINAPI H_TextOutA(HDC dc, int x, int y, LPCSTR s, int n) {
+    if (!Active()) return o_TextOutA(dc, x, y, s, n);
     const bool outer = t_textDepth == 0;
     Depth d;
+    const POINT ref = outer ? StartPoint(dc, x, y) : POINT{x, y};
     BOOL ok = o_TextOutA(dc, x, y, s, n);
     if (ok && outer && n > 0) {
-        std::wstring w = Widen(s, n);
-        RecordText(dc, x, y, 0, w.c_str(), static_cast<UINT>(w.size()), nullptr, false);
+        std::wstring w = Widen(dc, s, n);
+        RecordText(dc, ref, 0, w.c_str(), static_cast<UINT>(w.size()), nullptr, false);
     }
     return ok;
 }
 
 template <class Call>
 int DrawTextCommon(HDC dc, const std::wstring& text, LPRECT rc, UINT format, Call call) {
-    if (format & DT_CALCRECT) return call();   // measuring only
+    if (!Active() || (format & DT_CALCRECT)) return call();   // shutting down, or measuring only
     RECT before = rc ? *rc : RECT{};
     const int capturedBefore = t_capturedInDrawText;
     ++t_drawTextDepth;
@@ -310,19 +378,23 @@ int DrawTextCommon(HDC dc, const std::wstring& text, LPRECT rc, UINT format, Cal
     return r;
 }
 
+std::wstring Copy(LPCWSTR s, int n) { return s ? (n < 0 ? std::wstring(s) : std::wstring(s, n)) : std::wstring(); }
+
 int WINAPI H_DrawTextW(HDC dc, LPCWSTR s, int n, LPRECT rc, UINT f) {
-    std::wstring w = s ? (n < 0 ? std::wstring(s) : std::wstring(s, n)) : std::wstring();
-    return DrawTextCommon(dc, w, rc, f, [&] { return o_DrawTextW(dc, s, n, rc, f); });
+    if (!Active()) return o_DrawTextW(dc, s, n, rc, f);
+    return DrawTextCommon(dc, Copy(s, n), rc, f, [&] { return o_DrawTextW(dc, s, n, rc, f); });
 }
 int WINAPI H_DrawTextA(HDC dc, LPCSTR s, int n, LPRECT rc, UINT f) {
-    return DrawTextCommon(dc, Widen(s, n), rc, f, [&] { return o_DrawTextA(dc, s, n, rc, f); });
+    if (!Active()) return o_DrawTextA(dc, s, n, rc, f);
+    return DrawTextCommon(dc, Widen(dc, s, n), rc, f, [&] { return o_DrawTextA(dc, s, n, rc, f); });
 }
 int WINAPI H_DrawTextExW(HDC dc, LPWSTR s, int n, LPRECT rc, UINT f, LPDRAWTEXTPARAMS p) {
-    std::wstring w = s ? (n < 0 ? std::wstring(s) : std::wstring(s, n)) : std::wstring();
-    return DrawTextCommon(dc, w, rc, f, [&] { return o_DrawTextExW(dc, s, n, rc, f, p); });
+    if (!Active()) return o_DrawTextExW(dc, s, n, rc, f, p);
+    return DrawTextCommon(dc, Copy(s, n), rc, f, [&] { return o_DrawTextExW(dc, s, n, rc, f, p); });
 }
 int WINAPI H_DrawTextExA(HDC dc, LPSTR s, int n, LPRECT rc, UINT f, LPDRAWTEXTPARAMS p) {
-    return DrawTextCommon(dc, Widen(s, n), rc, f, [&] { return o_DrawTextExA(dc, s, n, rc, f, p); });
+    if (!Active()) return o_DrawTextExA(dc, s, n, rc, f, p);
+    return DrawTextCommon(dc, Widen(dc, s, n), rc, f, [&] { return o_DrawTextExA(dc, s, n, rc, f, p); });
 }
 
 BOOL WINAPI H_BitBlt(HDC dst, int x, int y, int w, int h, HDC src, int xs, int ys, DWORD rop) {
@@ -340,7 +412,7 @@ BOOL WINAPI H_StretchBlt(HDC dst, int x, int y, int w, int h, HDC src, int xs, i
 /// The paint pass repaints rcPaint: forget the text there; whatever is still visible is drawn again.
 HDC WINAPI H_BeginPaint(HWND hwnd, LPPAINTSTRUCT ps) {
     HDC dc = o_BeginPaint(hwnd, ps);
-    if (dc && ps && !t_internal) {
+    if (dc && ps && !t_internal && Active()) {
         const RECT& r = ps->rcPaint;
         g_map.clear(rpa::WindowSurface(reinterpret_cast<std::uintptr_t>(hwnd)), {r.left, r.top, r.right, r.bottom});
     }
@@ -354,7 +426,7 @@ int WINAPI H_FillRect(HDC dc, const RECT* rc, HBRUSH br) {
 }
 
 BOOL WINAPI H_DeleteDC(HDC dc) {
-    if (!t_internal && GetObjectType(dc) == OBJ_MEMDC) g_map.clearAll(rpa::MemorySurface(reinterpret_cast<std::uintptr_t>(dc)));
+    if (Active() && !t_internal && GetObjectType(dc) == OBJ_MEMDC) g_map.clearAll(rpa::MemorySurface(reinterpret_cast<std::uintptr_t>(dc)));
     return o_DeleteDC(dc);
 }
 
@@ -468,9 +540,14 @@ extern "C" {
 /// Interface version. The robot refuses a DLL whose version differs from what it expects.
 __declspec(dllexport) int __cdecl GdiHook_Version() { return kVersion; }
 
-/// Installs the hooks and starts the pipe server. Idempotent. Returns 0 on success, otherwise a MH_STATUS code.
+/// Installs the hooks and starts the pipe server. Idempotent: returns 0 at once when already installed.
+/// Returns 0 on success, a MH_STATUS code if hooking failed, or -1 if the pipe thread could not start.
+/// A failed install leaves nothing enabled, so a later call can try again.
 __declspec(dllexport) int __cdecl GdiHook_Install() {
-    if (g_installed.exchange(true)) return 0;
+    static std::mutex& installLock = *new std::mutex();
+    std::lock_guard lock(installLock);
+    if (g_installed.load()) return 0;
+
     MH_STATUS s = MH_Initialize();
     if (s != MH_OK && s != MH_ERROR_ALREADY_INITIALIZED) return s;
 
@@ -493,7 +570,17 @@ __declspec(dllexport) int __cdecl GdiHook_Install() {
     s = MH_EnableHook(MH_ALL_HOOKS);
     if (s != MH_OK) return s;
 
-    if (HANDLE th = CreateThread(nullptr, 0, PipeServer, nullptr, 0, nullptr)) CloseHandle(th);
+    static bool pipeStarted = false;
+    if (!pipeStarted) {
+        HANDLE th = CreateThread(nullptr, 0, PipeServer, nullptr, 0, nullptr);
+        if (!th) {
+            MH_DisableHook(MH_ALL_HOOKS);
+            return -1;
+        }
+        CloseHandle(th);
+        pipeStarted = true;
+    }
+    g_installed = true;
     return 0;
 }
 
@@ -511,6 +598,9 @@ __declspec(dllexport) int __cdecl GdiHook_Uninstall() {
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     if (reason == DLL_PROCESS_ATTACH) DisableThreadLibraryCalls(inst);
+    // From here on hooks only call the originals: this DLL's statics may be destroyed next, and other
+    // DLLs' detach code can still draw. The hooks stay installed; unhooking during exit is riskier.
+    if (reason == DLL_PROCESS_DETACH) g_shutdown = true;
     // Hooks are installed by an explicit GdiHook_InstallThread call from the injector, never in DllMain (loader lock).
     return TRUE;
 }

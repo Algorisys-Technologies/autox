@@ -67,7 +67,8 @@ internal sealed class MsaaElement(IAccessible acc, int childId, nint hwnd, strin
     /// <summary>Window object for a child HWND: use its client object, but keep the window's name (the client's is often empty).</summary>
     private MsaaElement Normalize(IAccessible obj)
     {
-        var role = Oleacc.SafeGet(() => Convert.ToInt32(obj.get_accRole(Oleacc.CHILDID_SELF)), 0);
+        // Roles are usually ints, but MSAA allows a string (BSTR) role: treat that as unknown.
+        var role = Oleacc.SafeGet(() => obj.get_accRole(Oleacc.CHILDID_SELF) is int r ? r : 0, 0);
         var childHwnd = Oleacc.WindowOf(obj);
         if (role == MsaaRoles.ROLE_SYSTEM_WINDOW && childHwnd != 0)
         {

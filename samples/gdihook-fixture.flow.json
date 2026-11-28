@@ -32,6 +32,10 @@
       "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "re:^Glyph text" } }] }] } },
     { "type": "assert", "condition": "${glyph} == 'Glyph text: OK'", "message": "Glyph text read as '${glyph}'" },
 
+    { "type": "getText", "label": "ANSI text drawn at the current position (TA_UPDATECP)", "into": "cp", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "re:^CP text" } }] }] } },
+    { "type": "assert", "condition": "${cp} == 'CP text continues'", "message": "TA_UPDATECP text read as '${cp}'" },
+
     { "type": "close", "window": { "title": "RPA Fixture - Win32 (${arch})" } }
   ]
 }
