@@ -75,7 +75,10 @@
                 "const": "click"
               },
               "target": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "window": {
                     "type": "object",
@@ -144,6 +147,38 @@
                   }
                 }
               },
+              "window": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "class": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
+              "at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "double": {
                 "type": "boolean"
               },
@@ -167,10 +202,7 @@
               "continueOnError": {
                 "type": "boolean"
               }
-            },
-            "required": [
-              "target"
-            ]
+            }
           },
           {
             "properties": {
@@ -178,7 +210,10 @@
                 "const": "typeText"
               },
               "target": {
-                "type": "object",
+                "type": [
+                  "object",
+                  "null"
+                ],
                 "properties": {
                   "window": {
                     "$ref": "#/properties/steps/items/anyOf/1/properties/target/properties/window"
@@ -188,11 +223,40 @@
                   }
                 }
               },
+              "window": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "process": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "title": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "class": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                }
+              },
               "text": {
                 "type": "string"
               },
               "clearFirst": {
-                "type": "boolean"
+                "type": [
+                  "boolean",
+                  "null"
+                ]
               },
               "label": {
                 "type": [
@@ -213,7 +277,6 @@
               }
             },
             "required": [
-              "target",
               "text"
             ]
           },

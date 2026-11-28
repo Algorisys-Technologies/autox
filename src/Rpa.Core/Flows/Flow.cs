@@ -78,18 +78,40 @@ public sealed record LaunchStep : FlowStep
     public string? WorkingDirectory { get; init; }
 }
 
+/// <summary>
+/// Clicks an element (<see cref="Target"/>), or a point in a window: <see cref="Window"/> plus <see cref="At"/>.
+/// </summary>
 public sealed record ClickStep : FlowStep
 {
-    public required Selector Target { get; init; }
+    /// <summary>The element to click. Leave it out to click a point with <see cref="Window"/> and <see cref="At"/>.</summary>
+    public Selector? Target { get; init; }
+    /// <summary>With <see cref="At"/>: the window to click in. Ignored when <see cref="Target"/> is set.</summary>
+    public WindowMatch? Window { get; init; }
+    /// <summary>
+    /// Point to click as "x,y": physical pixels from the top-left of the window's client area, the same
+    /// coordinates as <c>rpa pick --client</c> and <c>rpa snip</c>. The last resort for screens no driver can read.
+    /// </summary>
+    public string? At { get; init; }
     public bool Double { get; init; }
     public string Button { get; init; } = "left";
 }
 
+/// <summary>
+/// Types text into an element (<see cref="Target"/>), or with real keystrokes into whatever control has the
+/// keyboard focus (no target; optionally in <see cref="Window"/>), e.g. after pressing Tab to reach a field.
+/// </summary>
 public sealed record TypeTextStep : FlowStep
 {
-    public required Selector Target { get; init; }
+    /// <summary>The element to type into. Leave it out to type into the focused control.</summary>
+    public Selector? Target { get; init; }
+    /// <summary>Without <see cref="Target"/>: bring this window to the foreground first. Ignored when Target is set.</summary>
+    public WindowMatch? Window { get; init; }
     public required string Text { get; init; }
-    public bool ClearFirst { get; init; } = true;
+    /// <summary>
+    /// Replace the existing text. Default: true with a target, false for the focused control. For the focused
+    /// control, clearing sends Home, Shift+End, Delete: it clears a single-line field (or the current line).
+    /// </summary>
+    public bool? ClearFirst { get; init; }
 }
 
 public sealed record GetTextStep : FlowStep

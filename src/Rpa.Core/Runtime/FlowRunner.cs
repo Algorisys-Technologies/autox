@@ -111,18 +111,37 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 await engine.FindAsync(Interpolate(s.For!, vars), timeout, ct);
                 break;
 
+            case ClickStep { Target: { } target } s:
+            {
+                if (s.At is not null) throw new InvalidOperationException("A click step takes either target, or window and at, not both.");
+                var f = await FindActiveAsync(target, vars, timeout, ct);
+                f.Element.Click(ParseButton(s.Button), s.Double);
+                break;
+            }
+
             case ClickStep s:
             {
-                var f = await FindActiveAsync(s.Target, vars, timeout, ct);
-                f.Element.Click(ParseButton(s.Button), s.Double);
+                if (s.Window is null || s.At is null) throw new InvalidOperationException("A click step needs a target, or a window and at (\"x,y\").");
+                var (x, y) = ParsePoint(vars.Interpolate(s.At));
+                var w = await ActivateWindowAsync(s.Window, vars, timeout, "click", ct);
+                desktop.ClickAt(w.Handle, x, y, ParseButton(s.Button), s.Double);
+                break;
+            }
+
+            case TypeTextStep { Target: { } target } s:
+            {
+                var f = await FindActiveAsync(target, vars, timeout, ct);
+                var text = vars.Interpolate(s.Text);
+                f.Element.SetText(s.ClearFirst ?? true ? text : (f.Element.GetText() ?? "") + text);
                 break;
             }
 
             case TypeTextStep s:
             {
-                var f = await FindActiveAsync(s.Target, vars, timeout, ct);
-                var text = vars.Interpolate(s.Text);
-                f.Element.SetText(s.ClearFirst ? text : (f.Element.GetText() ?? "") + text);
+                // No target: real keystrokes into the focused control, e.g. after "press Tab".
+                if (s.Window is not null) await ActivateWindowAsync(s.Window, vars, timeout, "typeText", ct);
+                if (s.ClearFirst ?? false) desktop.PressKeys(KeyChord.ParseSequence("Home Shift+End Delete"));
+                desktop.TypeText(vars.Interpolate(s.Text));
                 break;
             }
 
@@ -169,18 +188,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
             case PressStep s:
             {
                 var chords = KeyChord.ParseSequence(vars.Interpolate(s.Keys));
-                if (s.Window is not null)
-                {
-                    var match = Interpolate(new Selector { Window = s.Window }, vars).Window;
-                    var deadline = DateTime.UtcNow + timeout;
-                    WindowRef? w;
-                    while ((w = engine.MatchWindows(match).FirstOrDefault()) is null)
-                    {
-                        if (DateTime.UtcNow >= deadline) throw new InvalidOperationException("No window matches the press step's window.");
-                        await Task.Delay(SelectorEngine.PollInterval, ct);
-                    }
-                    desktop.Activate(w.Handle);
-                }
+                if (s.Window is not null) await ActivateWindowAsync(s.Window, vars, timeout, "press", ct);
                 desktop.PressKeys(chords);
                 break;
             }
@@ -199,6 +207,32 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 }, ct);
                 break;
         }
+    }
+
+    /// <summary>Waits for a window matching <paramref name="window"/>, then brings it to the foreground.</summary>
+    private async Task<WindowRef> ActivateWindowAsync(WindowMatch window, Variables vars, TimeSpan timeout, string stepType, CancellationToken ct)
+    {
+        var match = Interpolate(new Selector { Window = window }, vars).Window;
+        var deadline = DateTime.UtcNow + timeout;
+        WindowRef? w;
+        while ((w = engine.MatchWindows(match).FirstOrDefault()) is null)
+        {
+            if (DateTime.UtcNow >= deadline) throw new InvalidOperationException($"No window matches the {stepType} step's window.");
+            await Task.Delay(SelectorEngine.PollInterval, ct);
+        }
+        desktop.Activate(w.Handle);
+        return w;
+    }
+
+    /// <summary>"x,y" with integer pixels, e.g. "120,45".</summary>
+    internal static (int X, int Y) ParsePoint(string at)
+    {
+        var parts = at.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length == 2
+            && int.TryParse(parts[0], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var x)
+            && int.TryParse(parts[1], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out var y))
+            return (x, y);
+        throw new FormatException($"'at' must be \"x,y\" in pixels, e.g. \"120,45\" (got \"{at}\").");
     }
 
     /// <summary>Find, then activate the owning window so real input (mouse, keyboard) lands in it.</summary>

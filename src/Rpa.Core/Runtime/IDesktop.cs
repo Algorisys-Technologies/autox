@@ -20,6 +20,13 @@ public interface IDesktop
 
     /// <summary>Saves a PNG of the whole virtual screen.</summary>
     void Screenshot(string path);
+
+    /// <summary>Types text with real keystrokes into the control that has the keyboard focus.</summary>
+    void TypeText(string text) => throw new NotSupportedException("This desktop cannot type into the focused control.");
+
+    /// <summary>Real mouse click at a point given in physical pixels from the top-left of the window's client area.</summary>
+    void ClickAt(nint windowHandle, int x, int y, Drivers.MouseButton button, bool doubleClick) =>
+        throw new NotSupportedException("This desktop cannot click at a point.");
 }
 
 public sealed record WindowRef(nint Handle, string Title, string ClassName, string ProcessName, int ProcessId);

@@ -58,7 +58,16 @@ public class FlowRunnerTests
         public void Activate(nint windowHandle) => Activated.Add(windowHandle);
         public void Close(nint windowHandle) => Open.RemoveAll(w => w.Handle == windowHandle);
         public List<string> Pressed { get; } = [];
-        public void PressKeys(IReadOnlyList<KeyChord> chords) => Pressed.AddRange(chords.Select(c => c.Text));
+        /// <summary>Keyboard and mouse input in order: "key:Tab", "type:Ada", "click:7@120,45 Right x2".</summary>
+        public List<string> Input { get; } = [];
+        public void PressKeys(IReadOnlyList<KeyChord> chords)
+        {
+            Pressed.AddRange(chords.Select(c => c.Text));
+            Input.AddRange(chords.Select(c => $"key:{c.Text}"));
+        }
+        public void TypeText(string text) => Input.Add($"type:{text}");
+        public void ClickAt(nint windowHandle, int x, int y, MouseButton button, bool doubleClick) =>
+            Input.Add($"click:{windowHandle}@{x},{y} {button}{(doubleClick ? " x2" : "")}");
         public List<string> Screenshots { get; } = [];
         public void Screenshot(string path) { Screenshots.Add(path); File.WriteAllBytes(path, []); }
     }
@@ -142,6 +151,55 @@ public class FlowRunnerTests
         Assert.Contains(_log, l => l.Contains("> done ok:"));
         Assert.Empty(_desktop.Open);   // closed
         Assert.Equal(["Ctrl+S", "Enter"], _desktop.Pressed);
+    }
+
+    [Fact]
+    public async Task Types_into_the_focused_control_after_tab()
+    {
+        _desktop.OnLaunch!("x");
+        var flow = Flow.FromJson("""
+        { "name": "t", "variables": { "name": "Ada" }, "steps": [
+          { "type": "press", "keys": "Tab Tab", "window": { "title": "RPA Fixture*" } },
+          { "type": "typeText", "text": "${name}", "window": { "title": "RPA Fixture*" } },
+          { "type": "press", "keys": "Tab" },
+          { "type": "typeText", "text": "x", "clearFirst": true } ] }
+        """);
+        var r = await _runner.RunAsync(flow, ct: TestContext.Current.CancellationToken);
+        Assert.True(r.Success, r.Error);
+        Assert.Equal(["key:Tab", "key:Tab", "type:Ada", "key:Tab", "key:Home", "key:Shift+End", "key:Delete", "type:x"], _desktop.Input);
+        Assert.Equal([7, 7], _desktop.Activated);   // the steps with a window brought it to the front
+        Assert.Equal("", _first.Text);              // no element was touched
+    }
+
+    [Fact]
+    public async Task Clicks_a_point_in_a_window()
+    {
+        _desktop.OnLaunch!("x");
+        var flow = Flow.FromJson("""
+        { "name": "t", "variables": { "px": "120" }, "steps": [
+          { "type": "click", "window": { "title": "RPA Fixture*" }, "at": "${px}, 45" },
+          { "type": "click", "window": { "title": "RPA Fixture*" }, "at": "-3,0", "button": "right", "double": true } ] }
+        """);
+        var r = await _runner.RunAsync(flow, ct: TestContext.Current.CancellationToken);
+        Assert.True(r.Success, r.Error);
+        Assert.Equal(["click:7@120,45 Left", "click:7@-3,0 Right x2"], _desktop.Input);
+        Assert.Equal([7, 7], _desktop.Activated);
+    }
+
+    [Theory]
+    [InlineData("""{ "type": "click" }""", "needs a target, or a window and at")]
+    [InlineData("""{ "type": "click", "window": { "title": "RPA*" } }""", "needs a target, or a window and at")]
+    [InlineData("""{ "type": "click", "window": { "title": "RPA*" }, "at": "12" }""", "'at' must be")]
+    [InlineData("""{ "type": "click", "window": { "title": "RPA*" }, "at": "1.5,2" }""", "'at' must be")]
+    [InlineData("""{ "type": "click", "at": "1,2", "target": { "window": {}, "paths": [{ "driver": "mem" }] } }""", "not both")]
+    [InlineData("""{ "type": "click", "timeout": "00:00:00.200", "window": { "title": "Nope*" }, "at": "1,2" }""", "No window matches the click step")]
+    public async Task Bad_click_steps_fail_clearly(string step, string error)
+    {
+        _desktop.OnLaunch!("x");
+        var r = await _runner.RunAsync(Flow.FromJson($$"""{ "name": "t", "steps": [ {{step}} ] }"""), ct: TestContext.Current.CancellationToken);
+        Assert.False(r.Success);
+        Assert.Contains(error, r.Error);
+        Assert.Empty(_desktop.Input);
     }
 
     [Fact]

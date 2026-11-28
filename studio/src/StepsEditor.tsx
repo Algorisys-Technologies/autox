@@ -13,6 +13,8 @@ const TEMPLATES: Record<string, Step> = {
   wait: { type: 'wait', for: SEL, timeout: '00:00:10' },
   click: { type: 'click', target: SEL },
   typeText: { type: 'typeText', text: '${value}', target: SEL },
+  'typeText (focused field)': { type: 'typeText', text: '${value}', window: WIN },
+  'click (point in window)': { type: 'click', window: WIN, at: '100,50' },
   getText: { type: 'getText', into: 'result', target: SEL },
   press: { type: 'press', keys: 'Enter', window: WIN },
   if: { type: 'if', condition: '${x} == 1', then: [], else: [] },
@@ -165,8 +167,8 @@ function summary(s: Step): string {
   };
   switch (s.type) {
     case 'launch': return String(s.path ?? '');
-    case 'click': return sel(s.target);
-    case 'typeText': return `"${s.text}" → ${sel(s.target)}`;
+    case 'click': return s.target ? sel(s.target) : `at ${s.at ?? '?'}`;
+    case 'typeText': return `"${s.text}" → ${s.target ? sel(s.target) : 'focused field'}`;
     case 'getText': return `${sel(s.target)} → ${s.into}`;
     case 'wait': return s.for ? sel(s.for) : `sleep ${s.timeout ?? ''}`;
     case 'if': case 'assert': return String(s.condition ?? '');

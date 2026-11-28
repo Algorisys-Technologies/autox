@@ -83,6 +83,14 @@ public sealed partial class Win32Desktop : IDesktop
         foreach (var c in chords) Input.Press(c);
     }
 
+    public void TypeText(string text) => Input.Type(text);
+
+    public void ClickAt(nint windowHandle, int x, int y, Rpa.Core.Drivers.MouseButton button, bool doubleClick)
+    {
+        var (ox, oy) = Win32Window.ClientOrigin(windowHandle);
+        Input.Click(ox + x, oy + y, button, doubleClick);
+    }
+
     /// <summary>PNG of the whole virtual screen (all monitors). Needs an unlocked interactive desktop.</summary>
     public void Screenshot(string path)
     {

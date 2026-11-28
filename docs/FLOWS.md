@@ -19,12 +19,28 @@ Add `"$schema": "../schema/flow.schema.json"` (adjust the path) to get completio
 
 ## Steps
 
+**Keyboard-driven apps.** Many old apps are fastest to drive like their users do, with the keyboard:
+
+```json
+{ "type": "press", "keys": "Alt+N", "window": { "title": "Billing*" } },
+{ "type": "typeText", "text": "${row.Name}", "window": { "title": "Billing*" } },
+{ "type": "press", "keys": "Tab" },
+{ "type": "typeText", "text": "${row.Amount}" },
+{ "type": "press", "keys": "Tab Tab Enter" }
+```
+
+This needs no selectors, but it depends on the tab order and on which field has the focus when the step
+starts. Prefer selectors where a driver can see the field, and add a `wait` before typing into a form
+that is still loading.
+
 | Step | Fields | What it does |
 |---|---|---|
 | `launch` | `path`, `arguments`, `workingDirectory` | Starts a program. A relative path resolves against the flow file's folder. |
 | `wait` | `for` (selector), `timeout` | Waits until the element exists. Without `for`, sleeps for `timeout`. |
 | `click` | `target`, `button` (`left`/`right`/`middle`), `double` | Clicks the element. |
+| `click` (point) | `window`, `at` (`"x,y"`), `button`, `double` | Clicks a point in the window with the real mouse: physical pixels from the top-left of its client area, as reported by `rpa pick --client` and used by `rpa snip`. The last resort for screens no driver can read; it breaks when the layout moves. |
 | `typeText` | `target`, `text`, `clearFirst` (default true) | Sets the element's text. |
+| `typeText` (focused) | `text`, `window`, `clearFirst` (default false) | No `target`: types real keystrokes into the control that has the keyboard focus, after bringing `window` to the front. For keyboard-driven apps: `press` Tab to reach a field, then type. `clearFirst` sends Home, Shift+End, Delete first, which clears a single-line field. In `text`, a new line is Enter and a tab character is Tab. |
 | `getText` | `target`, `into` | Reads the element's text into a variable. |
 | `if` | `condition`, `then`, `else` | Runs one of two step lists. |
 | `loop` | `over`, `as` (default `item`), `body` | Runs `body` for each item of a list variable (or a comma-separated string). |
