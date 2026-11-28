@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/fixtures/" />
+  <Folder Name="/fixtures/winforms-form/">
+    <Project Path="fixtures/winforms-form/WinFormsForm.csproj" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Rpa.Cli/Rpa.Cli.csproj" />
+    <Project Path="src/Rpa.Core/Rpa.Core.csproj" />
+    <Project Path="src/Rpa.Drivers.GdiHook/Rpa.Drivers.GdiHook.csproj" />
+    <Project Path="src/Rpa.Drivers.Msaa/Rpa.Drivers.Msaa.csproj" />
+    <Project Path="src/Rpa.Drivers.Uia/Rpa.Drivers.Uia.csproj" />
+    <Project Path="src/Rpa.Drivers.Win32/Rpa.Drivers.Win32.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Rpa.Core.Tests/Rpa.Core.Tests.csproj" />
+  </Folder>
+</Solution>

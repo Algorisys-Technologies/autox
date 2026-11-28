@@ -1,0 +1,53 @@
+# rpa
+
+A generic desktop automation (RPA) robot for Windows apps, including legacy apps with windowless
+and owner-drawn controls (VB6, Delphi, MFC). It is developed on Ubuntu and tested in a Windows VM.
+
+See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases.
+
+## Layout
+
+```
+src/Rpa.Core             driver interface, element model, selectors, flow DSL (net10.0, tests run on Linux)
+src/Rpa.Drivers.Uia      UI Automation through FlaUI (uia = UIA3, uia2 = UIA2)
+src/Rpa.Drivers.Win32    HWND tree, classes, WM_GETTEXT, process architecture
+src/Rpa.Drivers.Msaa     IAccessible (Phase 1 stub)
+src/Rpa.Drivers.GdiHook  C# side of the GDI text hook (Phase 2 stub)
+src/Rpa.Cli              rpa.exe: drivers | windows | inspect | run
+native/gdihook           C++ hook DLL, x86 + x64, MinHook, cross-compiled with mingw-w64
+fixtures/                test apps: Win32 (x86/x64) with windowless painted controls, WinForms
+samples/                 sample flows
+scripts/                 bootstrap-ubuntu.sh, build.sh
+vm/                      create-vm.sh, deploy.sh, run.sh; guest/ holds the PowerShell scripts that run inside Windows
+```
+
+## Quick start
+
+```bash
+scripts/bootstrap-ubuntu.sh        # once: mingw-w64, cmake, quickemu (needs sudo)
+scripts/build.sh                   # builds, tests, and stages out/ (about 2 MB)
+
+vm/create-vm.sh                    # once: Windows 11 VM in ~/vms (no sudo needed; about 35 GB disk)
+#   If Microsoft blocks the scripted ISO download, the script says what to fetch in a browser. Then rerun it.
+#   Start the VM. Windows installs unattended and guest-setup.ps1 runs at first logon.
+vm/deploy.sh                       # copy out/ to C:\rpa in the VM
+vm/run.sh smoke                    # Phase 0 smoke test on the VM's desktop
+vm/run.sh 'C:\rpa\rpa\rpa.exe windows'
+```
+
+`vm/run.sh` runs commands through a scheduled task on the *interactive* desktop. A plain SSH
+session can't see desktop windows.
+
+## CLI
+
+```
+rpa drivers
+rpa windows [--all]                                  # HWND, PID, x86/x64, process, class, title
+rpa inspect --title "RPA Fixture*" [--driver uia|uia2|win32] [--depth 6] [--json]
+rpa validate flow.json                               # parse only
+rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
+```
+
+Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `if`, `loop`, `set`, `log`, `assert`, `close`.
+Text supports `${var}`; conditions support `== != > >= < <= contains startsWith matches && || !`.
+See `samples/` for working flows against the fixtures.

@@ -1,0 +1,108 @@
+using static Rpa.Drivers.Win32.NativeMethods;
+
+namespace Rpa.Drivers.Win32;
+
+/// <summary>Read-only helpers for any HWND. Shared by other drivers (UIA, GDI hook) for window matching.</summary>
+public static class Win32Window
+{
+    private const uint TextTimeoutMs = 500;
+
+    public static IReadOnlyList<nint> TopLevelWindows(bool visibleOnly = true)
+    {
+        var list = new List<nint>();
+        EnumWindows((h, _) =>
+        {
+            if (!visibleOnly || IsWindowVisible(h)) list.Add(h);
+            return true;
+        }, 0);
+        return list;
+    }
+
+    public static IEnumerable<nint> ChildWindows(nint hwnd)
+    {
+        for (var c = GetWindow(hwnd, GW_CHILD); c != 0; c = GetWindow(c, GW_HWNDNEXT))
+            yield return c;
+    }
+
+    public static bool Exists(nint hwnd) => IsWindow(hwnd);
+
+    public static bool IsVisible(nint hwnd) => IsWindowVisible(hwnd);
+
+    public static string ClassName(nint hwnd)
+    {
+        var buf = new char[256];
+        var n = GetClassName(hwnd, buf, buf.Length);
+        return n > 0 ? new string(buf, 0, n) : string.Empty;
+    }
+
+    /// <summary>
+    /// Window text through WM_GETTEXT. Unlike GetWindowText, this returns the contents of edit
+    /// controls owned by other processes. A timeout guards against hung apps.
+    /// </summary>
+    public static unsafe string Text(nint hwnd)
+    {
+        if (SendMessageTimeout(hwnd, WM_GETTEXTLENGTH, 0, 0, SMTO_ABORTIFHUNG, TextTimeoutMs, out var len) == 0 || len <= 0)
+            return string.Empty;
+        var size = (int)Math.Min(len + 1, 64 * 1024);
+        var buf = new char[size];
+        fixed (char* p = buf)
+        {
+            if (SendMessageTimeoutBuf(hwnd, WM_GETTEXT, size, p, SMTO_ABORTIFHUNG, TextTimeoutMs, out var copied) == 0)
+                return string.Empty;
+            return new string(buf, 0, (int)Math.Min(copied, size));
+        }
+    }
+
+    /// <summary>WM_SETTEXT. The system marshals the string across processes. Returns false if the window rejected it or hung.</summary>
+    public static unsafe bool SetText(nint hwnd, string text)
+    {
+        fixed (char* p = text)
+            return SendMessageTimeoutBuf(hwnd, WM_SETTEXT, 0, p, SMTO_ABORTIFHUNG, TextTimeoutMs, out var ok) != 0 && ok != 0;
+    }
+
+    public static Rpa.Core.Drivers.Rect Bounds(nint hwnd) =>
+        GetWindowRect(hwnd, out var r)
+            ? new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top)
+            : Rpa.Core.Drivers.Rect.Empty;
+
+    public static int ProcessId(nint hwnd)
+    {
+        GetWindowThreadProcessId(hwnd, out var pid);
+        return (int)pid;
+    }
+
+    public static int ControlId(nint hwnd) => GetDlgCtrlID(hwnd);
+
+    public static string? ProcessImagePath(int pid)
+    {
+        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (h == 0) return null;
+        try
+        {
+            var buf = new char[1024];
+            var size = buf.Length;
+            return QueryFullProcessImageName(h, 0, buf, ref size) ? new string(buf, 0, size) : null;
+        }
+        finally { CloseHandle(h); }
+    }
+
+    /// <summary>"x86", "x64", "arm64" or null. The GDI hook needs this to pick which DLL to inject.</summary>
+    public static string? ProcessArchitecture(int pid)
+    {
+        var h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, (uint)pid);
+        if (h == 0) return null;
+        try
+        {
+            if (!IsWow64Process2(h, out var process, out var native)) return null;
+            var machine = process == 0 ? native : process;   // 0 = not running under WOW64
+            return machine switch
+            {
+                0x014c => "x86",
+                0x8664 => "x64",
+                0xAA64 => "arm64",
+                _ => $"0x{machine:X4}",
+            };
+        }
+        finally { CloseHandle(h); }
+    }
+}

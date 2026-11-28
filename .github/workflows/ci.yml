@@ -1,0 +1,29 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    # Everything builds on Linux, like the dev machine.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 cmake
+      - run: scripts/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: rpa-drop, path: out/ }
+
+  smoke-windows:
+    # Hosted Windows runners have an interactive desktop, so UI automation works there.
+    needs: build
+    runs-on: windows-2025
+    steps:
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: '10.0.x' }
+      - uses: actions/download-artifact@v4
+        with: { name: rpa-drop, path: drop }
+      - shell: pwsh
+        run: ./drop/vm/smoke-test.ps1 -Root "${{ github.workspace }}/drop"

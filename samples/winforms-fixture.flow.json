@@ -1,0 +1,26 @@
+{
+  "name": "winforms-fixture",
+  "variables": { "first": "Grace", "last": "Hopper" },
+  "steps": [
+    { "type": "launch", "path": "../fixtures/fixture-winforms.exe" },
+    { "type": "wait", "for": { "window": { "title": "RPA Fixture - WinForms" }, "paths": [{ "driver": "uia" }] } },
+
+    { "type": "typeText", "label": "First name (UIA Value pattern)", "text": "${first}",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "uia", "steps": [{ "scope": "descendants", "match": { "id": "txtFirst" } }] }] } },
+    { "type": "typeText", "label": "Last name", "text": "${last}",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "uia", "steps": [{ "scope": "descendants", "match": { "id": "txtLast" } }] }] } },
+
+    { "type": "click", "label": "Save (UIA Invoke pattern)",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "uia", "steps": [{ "scope": "descendants", "match": { "id": "btnSave" } }] }] } },
+
+    { "type": "getText", "label": "Status label", "into": "status",
+      "target": { "window": { "title": "RPA Fixture - WinForms" },
+                  "paths": [{ "driver": "uia", "steps": [{ "scope": "descendants", "match": { "id": "lblStatus" } }] }] } },
+    { "type": "assert", "condition": "${status} == 'Status: saved ${first} ${last}'", "message": "Unexpected status: ${status}" },
+
+    { "type": "close", "window": { "title": "RPA Fixture - WinForms" } }
+  ]
+}

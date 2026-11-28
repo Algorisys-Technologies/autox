@@ -1,0 +1,36 @@
+{
+  "name": "fill-customer",
+  "version": 1,
+  "variables": { "firstName": "Ada", "lastName": "Lovelace" },
+  "steps": [
+    { "type": "launch", "label": "Start fixture", "path": "fixture-win32-x86.exe" },
+    {
+      "type": "wait", "label": "Wait for form", "timeout": "00:00:10",
+      "for": { "window": { "title": "RPA Fixture*" }, "paths": [{ "driver": "win32", "steps": [] }] }
+    },
+    {
+      "type": "typeText", "label": "First name", "text": "${firstName}",
+      "target": {
+        "window": { "title": "RPA Fixture*", "class": "RpaFixtureForm" },
+        "paths": [
+          { "driver": "uia",   "steps": [{ "match": { "role": "edit", "id": "101" } }] },
+          { "driver": "win32", "steps": [{ "match": { "class": "Edit", "ctrlId": "101" } }] }
+        ]
+      }
+    },
+    {
+      "type": "click", "label": "Save (a windowless, painted button)",
+      "target": {
+        "window": { "title": "RPA Fixture*" },
+        "paths": [{ "driver": "gdihook", "steps": [{ "scope": "descendants", "match": { "text": "Save" } }] }]
+      }
+    },
+    {
+      "type": "getText", "label": "Read status", "into": "status",
+      "target": {
+        "window": { "title": "RPA Fixture*" },
+        "paths": [{ "driver": "gdihook", "steps": [{ "scope": "descendants", "match": { "text": "re:^Status:" } }] }]
+      }
+    }
+  ]
+}

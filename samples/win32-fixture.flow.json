@@ -1,0 +1,33 @@
+{
+  "name": "win32-fixture",
+  "variables": { "first": "Ada", "last": "Lovelace", "arch": "x86" },
+  "steps": [
+    { "type": "launch", "label": "Start the Win32 fixture", "path": "../fixtures/fixture-win32-${arch}.exe" },
+    { "type": "wait", "label": "Wait for window", "for": { "window": { "title": "RPA Fixture - Win32 (${arch})" }, "paths": [{ "driver": "win32" }] } },
+
+    { "type": "typeText", "label": "First name", "text": "${first}",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "win32", "steps": [{ "match": { "class": "Edit", "ctrlId": "101" } }] }] } },
+    { "type": "typeText", "label": "Last name", "text": "${last}",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "win32", "steps": [{ "match": { "class": "Edit", "ctrlId": "102" } }] }] } },
+
+    { "type": "getText", "label": "Read back first name", "into": "readFirst",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "101" } }] }] } },
+    { "type": "assert", "condition": "${readFirst} == ${first}", "message": "First name was not set: '${readFirst}'" },
+
+    { "type": "click", "label": "Clear (windowed button, real mouse click)",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [
+                    { "driver": "uia",   "steps": [{ "match": { "role": "button", "name": "Clear" } }] },
+                    { "driver": "win32", "steps": [{ "match": { "role": "button", "name": "Clear" } }] }
+                  ] } },
+    { "type": "getText", "label": "Read last name after Clear", "into": "afterClear",
+      "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+                  "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "102" } }] }] } },
+    { "type": "assert", "condition": "!${afterClear}", "message": "Clear did not empty the field: '${afterClear}'" },
+
+    { "type": "close", "window": { "title": "RPA Fixture - Win32 (${arch})" } }
+  ]
+}

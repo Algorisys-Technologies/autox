@@ -1,0 +1,45 @@
+# Plan
+
+## Goal
+A generic Windows desktop automation robot that works with any executable, including legacy apps
+whose controls have no window handle (VB6 Label/Image/Shape, Delphi TGraphicControl, MFC owner-drawn
+grids). No app-specific source code is needed.
+
+## Driver ladder
+Each driver implements `IAutomationDriver` (`Probe`, `GetRoot`) and `IUiElement`
+(`Children`, `Click`, `SetText`, `GetText`, `Focus`). A selector holds several paths, often one for
+each driver, and the robot tries them in order.
+
+| Driver | Priority | Covers | Status |
+|---|---|---|---|
+| `uia` (FlaUI UIA3) | 10 | WPF, WinForms, UWP/WinUI, Qt, Chromium/Electron | tree read + actions (Invoke, Value, real input): done |
+| `uia2` (FlaUI UIA2) | 15 | Same, and sometimes sees more in legacy Win32/WinForms apps | tree read: done |
+| `msaa` (IAccessible) | 20 | MFC, ActiveX, Delphi | Phase 1 |
+| `win32` (HWND) | 30 | Any windowed control: ThunderRT6*, TEdit, MFC | tree read + actions (WM_SETTEXT, real click, typing): done |
+| `gdihook` (injected DLL) | 40 | Windowless and owner-drawn text in any GDI app | DLL builds and hooks ExtTextOutW; driver: Phase 2 |
+| `vision` (OpenCV + OCR) | 50 | Anything else, e.g. Citrix or canvases | Phase 4 |
+| Java Access Bridge, SAP GUI, Playwright | n/a | Plugins | Later |
+
+## Stack
+- .NET 10 LTS (C# 14), x64 robot. Self-contained publish is optional. No NativeAOT or trimming, because COM interop needs reflection.
+- FlaUI 5 (UIA2 + UIA3), LibraryImport P/Invoke, System.CommandLine 2, xunit v3 on Microsoft.Testing.Platform.
+- C++20 hook DLL, x86 + x64, MinHook 1.3.4, statically linked, cross-compiled with mingw-w64.
+- Flows: a JSON DSL (`Rpa.Core.Flows`) with a C# interpreter in Phase 1. No WF4.
+- Studio (Phase 3): React + React Flow + Monaco in WebView2. Orchestrator (Phase 5): ASP.NET Core + PostgreSQL + SignalR.
+
+## Phases
+| Phase | Scope | Exit criteria |
+|---|---|---|
+| **0. Setup** (code done; VM run pending) | Repo, solution, driver interface, selectors and flow model with tests, win32/uia tree read, CLI, hook DLL toolchain, fixtures, VM scripts, CI | `scripts/build.sh` green on Ubuntu; `vm/run.sh smoke` green in the VM |
+| **1. Driver core** (in progress: runner, actions, fixture flows done; MSAA driver and VM verification left) | Actions (SendInput, Invoke/Value patterns, BM_CLICK, WM_SETTEXT), MSAA driver, window matching, waits and retries, flow interpreter, `${var}` expressions | `rpa run` fills and saves the customer form in the WinForms and Win32 fixtures |
+| 2. GDI hook driver | Injector (SetWindowsHookEx / CreateRemoteThread, matched to target arch), more APIs (A/W variants, DrawTextEx, PolyTextOut), DC-to-window coordinates, memory DCs, named-pipe text map, text-run elements | Read and click the painted Save, grid cells and status in the Win32 fixture (x86 + x64) and a Lazarus fixture |
+| 3. Studio + recorder | Element picker with highlight overlay, selector generation across drivers, React Flow editor, step debugger | Record and replay on every fixture |
+| 4. Vision + plugins | OCR and template matching, Java Access Bridge, browser, Office | |
+| 5. Orchestrator | Robot registry, queues, schedules, credential vault, run history | |
+
+## Known risks
+- **Antivirus/EDR flags DLL injection.** Code-sign the hook DLL; document allow-listing.
+- **Text drawn via memory DCs or glyph indices** (ETO_GLYPH_INDEX) needs coordinate translation or a glyph-to-character mapping.
+- **GDI+/DirectWrite text** isn't seen by GDI hooks. Apps that draw text that way usually expose UIA instead; otherwise use vision.
+- **UI automation needs an unlocked interactive session.** Unattended robots need auto-logon or RDP session handling (Phase 5).
+- **Disk:** the Windows VM needs about 64 GB.

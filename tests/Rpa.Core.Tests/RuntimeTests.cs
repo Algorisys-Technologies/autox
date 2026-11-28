@@ -1,0 +1,182 @@
+using Rpa.Core.Drivers;
+using Rpa.Core.Flows;
+using Rpa.Core.Runtime;
+
+namespace Rpa.Core.Tests;
+
+public class ConditionTests
+{
+    private static Variables V(params (string K, object? V)[] kv)
+    {
+        var v = new Variables();
+        foreach (var (k, val) in kv) v[k] = val;
+        return v;
+    }
+
+    [Theory]
+    [InlineData("${n} > 100", true)]
+    [InlineData("${n}>=150.5", true)]
+    [InlineData("${n} < 100", false)]
+    [InlineData("${s} == 'Status: saved'", true)]
+    [InlineData("${s} contains saved", true)]
+    [InlineData("${s} startsWith 'status:'", true)]
+    [InlineData(@"${s} matches '^Status: \w+$'", true)]
+    [InlineData(@"${s} matches '^saved'", false)]
+    [InlineData("${s} != \"x\" && ${n} > 1", true)]
+    [InlineData("${empty} || ${flag}", true)]
+    [InlineData("!${flag}", false)]
+    [InlineData("${empty}", false)]
+    [InlineData("${amount} == 1200", true)]
+    public void Evaluates(string expr, bool expected)
+    {
+        var vars = V(("n", 150.5), ("s", "Status: saved"), ("empty", ""), ("flag", true), ("amount", "1,200.00"));
+        Assert.Equal(expected, Condition.Evaluate(expr, vars));
+    }
+
+    [Fact]
+    public void Undefined_variable_throws() =>
+        Assert.Throws<KeyNotFoundException>(() => Condition.Evaluate("${nope} == 1", new Variables()));
+
+    [Fact]
+    public void Interpolate_and_escape()
+    {
+        var vars = V(("a", "Ada"), ("n", 2.0));
+        Assert.Equal("Hi Ada x2 ${a}", vars.Interpolate("Hi ${a} x${n} $${a}"));
+    }
+}
+
+public class FlowRunnerTests
+{
+    private sealed class FakeDesktop : IDesktop
+    {
+        public List<WindowRef> Open { get; } = [];
+        public List<string> Launched { get; } = [];
+        public List<nint> Activated { get; } = [];
+        public Action<string>? OnLaunch;
+        public IReadOnlyList<WindowRef> Windows() => Open;
+        public int Launch(string path, string? arguments, string? workingDirectory) { Launched.Add(path); OnLaunch?.Invoke(path); return 42; }
+        public void Activate(nint windowHandle) => Activated.Add(windowHandle);
+        public void Close(nint windowHandle) => Open.RemoveAll(w => w.Handle == windowHandle);
+    }
+
+    /// <summary>In-memory element with editable text and click counting.</summary>
+    private sealed class Mem(string role, string name, params Mem[] kids) : IUiElement
+    {
+        public string Text = "";
+        public int Clicks;
+        public Action? OnClick;
+        public string Driver => "mem";
+        public ElementInfo Info => new() { Role = role, Name = name, Text = Text };
+        public IEnumerable<IUiElement> Children() => kids;
+        public void Click(MouseButton button = MouseButton.Left, bool doubleClick = false) { Clicks++; OnClick?.Invoke(); }
+        public void SetText(string text) => Text = text;
+        public string? GetText() => Text;
+        public void Focus() { }
+    }
+
+    private sealed class MemDriver(Dictionary<nint, Mem> roots) : IAutomationDriver
+    {
+        public string Name => "mem";
+        public int Priority => 0;
+        public DriverFit Probe(nint windowHandle) => roots.ContainsKey(windowHandle) ? DriverFit.Full : DriverFit.None;
+        public IUiElement? GetRoot(nint windowHandle) => roots.GetValueOrDefault(windowHandle);
+    }
+
+    private readonly Mem _first = new("edit", "First");
+    private readonly Mem _save = new("button", "Save");
+    private readonly Mem _status = new("text", "Status") { Text = "Status: ready" };
+    private readonly FakeDesktop _desktop = new();
+    private readonly FlowRunner _runner;
+    private readonly List<string> _log = [];
+
+    public FlowRunnerTests()
+    {
+        var root = new Mem("window", "Main", _first, _save, _status);
+        _save.OnClick = () => _status.Text = $"Status: saved {_first.Text}";
+        var registry = new DriverRegistry().Add(new MemDriver(new() { [7] = root }));
+        _runner = new FlowRunner(new SelectorEngine(registry, _desktop), _desktop, _log.Add);
+        // The app's window "appears" when it is launched.
+        _desktop.OnLaunch = _ => _desktop.Open.Add(new WindowRef(7, "RPA Fixture - Test", "TestForm", "fixture.exe", 42));
+    }
+
+    private const string FlowJson = """
+    {
+      "name": "t",
+      "variables": { "first": "Ada", "people": ["Ada", "Grace"] },
+      "steps": [
+        { "type": "launch", "path": "fixture.exe" },
+        { "type": "wait", "timeout": "00:00:02", "for": { "window": { "title": "RPA Fixture*" }, "paths": [{ "driver": "mem" }] } },
+        { "type": "loop", "over": "people", "as": "p", "body": [
+            { "type": "typeText", "text": "${p}", "target": { "window": { "process": "fixture.exe" },
+              "paths": [{ "driver": "mem", "steps": [{ "match": { "role": "edit" } }] }] } },
+            { "type": "click", "target": { "window": { "process": "fixture.exe" },
+              "paths": [{ "driver": "mem", "steps": [{ "match": { "name": "Save" } }] }] } }
+        ]},
+        { "type": "getText", "into": "status", "target": { "window": { "class": "TestForm" },
+          "paths": [{ "driver": "mem", "steps": [{ "match": { "name": "Status" } }] }] } },
+        { "type": "if", "condition": "${status} contains Grace",
+          "then": [ { "type": "set", "name": "result", "value": "ok:${status}" } ],
+          "else": [ { "type": "set", "name": "result", "value": "bad" } ] },
+        { "type": "assert", "condition": "${result} startsWith ok" },
+        { "type": "log", "message": "done ${result}" },
+        { "type": "close", "window": { "title": "RPA Fixture*" } }
+      ]
+    }
+    """;
+
+    [Fact]
+    public async Task Runs_full_flow()
+    {
+        var result = await _runner.RunAsync(Flow.FromJson(FlowJson), ct: TestContext.Current.CancellationToken);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("ok:Status: saved Grace", result.Variables["result"]);
+        Assert.Equal(2, _save.Clicks);
+        Assert.Equal(["fixture.exe"], _desktop.Launched);
+        Assert.All(_desktop.Activated, h => Assert.Equal(7, h));
+        Assert.Contains(_log, l => l.Contains("> done ok:"));
+        Assert.Empty(_desktop.Open);   // closed
+    }
+
+    [Fact]
+    public async Task Inputs_override_variables()
+    {
+        _desktop.OnLaunch!("x");
+        var flow = Flow.FromJson("""
+        { "name": "t", "variables": { "first": "Ada" }, "steps": [
+          { "type": "typeText", "text": "${first}",
+            "target": { "window": {}, "paths": [{ "driver": "mem", "steps": [{ "match": { "role": "edit" } }] }] } } ] }
+        """);
+        var r = await _runner.RunAsync(flow, new Dictionary<string, string> { ["first"] = "Grace" }, TestContext.Current.CancellationToken);
+        Assert.True(r.Success, r.Error);
+        Assert.Equal("Grace", _first.Text);
+    }
+
+    [Fact]
+    public async Task Missing_element_fails_with_step_name_after_timeout()
+    {
+        _desktop.OnLaunch!("x");
+        var flow = Flow.FromJson("""
+        { "name": "t", "steps": [
+          { "type": "click", "label": "Press OK", "timeout": "00:00:00.300",
+            "target": { "window": { "title": "RPA*" }, "paths": [{ "driver": "mem", "steps": [{ "match": { "name": "OK" } }] }] } } ] }
+        """);
+        var r = await _runner.RunAsync(flow, ct: TestContext.Current.CancellationToken);
+        Assert.False(r.Success);
+        Assert.Contains("Press OK", r.Error);
+        Assert.Contains("not found", r.Error);
+    }
+
+    [Fact]
+    public async Task ContinueOnError_keeps_going()
+    {
+        var flow = Flow.FromJson("""
+        { "name": "t", "steps": [
+          { "type": "assert", "condition": "false", "continueOnError": true },
+          { "type": "set", "name": "after", "value": "yes" } ] }
+        """);
+        var r = await _runner.RunAsync(flow, ct: TestContext.Current.CancellationToken);
+        Assert.True(r.Success, r.Error);
+        Assert.Equal("yes", r.Variables["after"]);
+    }
+}

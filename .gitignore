@@ -1,0 +1,11 @@
+bin/
+obj/
+out/
+build/
+*.user
+.vs/
+.vscode/
+*.swp
+node_modules/
+TestResults/
+.toolchain/

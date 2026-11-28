@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+    <ProjectReference Include="..\Rpa.Drivers.Win32\Rpa.Drivers.Win32.csproj" />
+    <PackageReference Include="FlaUI.UIA3" />
+    <PackageReference Include="FlaUI.UIA2" />
+  </ItemGroup>
+</Project>

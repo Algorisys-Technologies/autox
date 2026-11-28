@@ -1,0 +1,180 @@
+using System.Diagnostics;
+using Rpa.Core.Drivers;
+using Rpa.Core.Flows;
+using Rpa.Core.Selectors;
+
+namespace Rpa.Core.Runtime;
+
+/// <summary>Interprets a <see cref="Flow"/>. Selector values and texts are interpolated with <c>${var}</c> before use.</summary>
+public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null)
+{
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
+
+    private readonly Action<string> _log = log ?? (_ => { });
+
+    public async Task<FlowResult> RunAsync(Flow flow, IReadOnlyDictionary<string, string>? inputs = null, CancellationToken ct = default)
+    {
+        var vars = new Variables();
+        foreach (var (k, v) in flow.Variables) vars[k] = Variables.FromJson(v);
+        if (inputs is not null) foreach (var (k, v) in inputs) vars[k] = v;
+
+        var sw = Stopwatch.StartNew();
+        try
+        {
+            await RunStepsAsync(flow.Steps, vars, depth: 0, ct);
+            return new FlowResult(true, null, vars.All, sw.Elapsed);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new FlowResult(false, ex.Message, vars.All, sw.Elapsed);
+        }
+    }
+
+    private async Task RunStepsAsync(List<FlowStep> steps, Variables vars, int depth, CancellationToken ct)
+    {
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var step = steps[i];
+            var name = $"{new string(' ', depth * 2)}[{i + 1}] {StepType(step)}{(step.Label is null ? "" : $" \"{step.Label}\"")}";
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                await RunStepAsync(step, vars, depth, ct);
+                _log($"{name} ok ({sw.ElapsedMilliseconds} ms)");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                if (!step.ContinueOnError) throw new StepFailedException(name, ex);
+                _log($"{name} FAILED, continuing: {ex.Message}");
+            }
+        }
+    }
+
+    private async Task RunStepAsync(FlowStep step, Variables vars, int depth, CancellationToken ct)
+    {
+        var timeout = step.Timeout ?? DefaultTimeout;
+        switch (step)
+        {
+            case LaunchStep s:
+                desktop.Launch(vars.Interpolate(s.Path), s.Arguments is null ? null : vars.Interpolate(s.Arguments),
+                    s.WorkingDirectory is null ? null : vars.Interpolate(s.WorkingDirectory));
+                break;
+
+            case WaitStep { For: null }:
+                await Task.Delay(timeout, ct);
+                break;
+
+            case WaitStep s:
+                await engine.FindAsync(Interpolate(s.For!, vars), timeout, ct);
+                break;
+
+            case ClickStep s:
+            {
+                var f = await FindActiveAsync(s.Target, vars, timeout, ct);
+                f.Element.Click(ParseButton(s.Button), s.Double);
+                break;
+            }
+
+            case TypeTextStep s:
+            {
+                var f = await FindActiveAsync(s.Target, vars, timeout, ct);
+                var text = vars.Interpolate(s.Text);
+                f.Element.SetText(s.ClearFirst ? text : (f.Element.GetText() ?? "") + text);
+                break;
+            }
+
+            case GetTextStep s:
+            {
+                var f = await engine.FindAsync(Interpolate(s.Target, vars), timeout, ct);
+                vars[s.Into] = f.Element.GetText() ?? string.Empty;
+                break;
+            }
+
+            case IfStep s:
+                await RunStepsAsync(Condition.Evaluate(s.Condition, vars) ? s.Then : s.Else, vars, depth + 1, ct);
+                break;
+
+            case LoopStep s:
+            {
+                var items = vars[s.Over] switch
+                {
+                    List<object?> l => l,
+                    string str => str.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Cast<object?>().ToList(),
+                    var other => throw new InvalidOperationException($"Variable '{s.Over}' is not a list (got {other?.GetType().Name ?? "null"})."),
+                };
+                foreach (var item in items)
+                {
+                    vars[s.As] = item;
+                    await RunStepsAsync(s.Body, vars, depth + 1, ct);
+                }
+                break;
+            }
+
+            case SetStep s:
+                vars[s.Name] = vars.Interpolate(s.Value);
+                break;
+
+            case LogStep s:
+                _log($"{new string(' ', depth * 2)}  > {vars.Interpolate(s.Message)}");
+                break;
+
+            case AssertStep s:
+                if (!Condition.Evaluate(s.Condition, vars))
+                    throw new AssertionFailedException(s.Message is null ? $"Assertion failed: {s.Condition}" : vars.Interpolate(s.Message));
+                break;
+
+            case CloseStep s:
+                foreach (var w in engine.MatchWindows(Interpolate(new Selector { Window = s.Window }, vars).Window).ToList())
+                    desktop.Close(w.Handle);
+                break;
+
+            default:
+                throw new NotSupportedException($"Step type {step.GetType().Name} is not supported.");
+        }
+    }
+
+    /// <summary>Find, then activate the owning window so real input (mouse, keyboard) lands in it.</summary>
+    private async Task<SelectorEngine.Found> FindActiveAsync(Selector target, Variables vars, TimeSpan timeout, CancellationToken ct)
+    {
+        var f = await engine.FindAsync(Interpolate(target, vars), timeout, ct);
+        desktop.Activate(f.Window.Handle);
+        return f;
+    }
+
+    private static Selector Interpolate(Selector s, Variables vars) => s with
+    {
+        Window = new WindowMatch
+        {
+            Title = s.Window.Title is null ? null : vars.Interpolate(s.Window.Title),
+            Class = s.Window.Class is null ? null : vars.Interpolate(s.Window.Class),
+            Process = s.Window.Process is null ? null : vars.Interpolate(s.Window.Process),
+        },
+        Paths = s.Paths.Select(p => p with
+        {
+            Steps = p.Steps.Select(st => st with
+            {
+                Match = st.Match.ToDictionary(kv => kv.Key, kv => vars.Interpolate(kv.Value)),
+            }).ToList(),
+        }).ToList(),
+    };
+
+    private static MouseButton ParseButton(string b) => b.ToLowerInvariant() switch
+    {
+        "right" => MouseButton.Right,
+        "middle" => MouseButton.Middle,
+        _ => MouseButton.Left,
+    };
+
+    private static string StepType(FlowStep s) => s.GetType().Name.Replace("Step", "") switch
+    {
+        "TypeText" => "typeText",
+        "GetText" => "getText",
+        var n => char.ToLowerInvariant(n[0]) + n[1..],
+    };
+}
+
+public sealed record FlowResult(bool Success, string? Error, IReadOnlyDictionary<string, object?> Variables, TimeSpan Elapsed);
+
+public sealed class StepFailedException(string step, Exception inner) : Exception($"{step.Trim()} failed: {inner.Message}", inner);
+
+public sealed class AssertionFailedException(string message) : Exception(message);
