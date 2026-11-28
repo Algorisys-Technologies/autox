@@ -42,6 +42,12 @@ Add `"$schema": "../schema/flow.schema.json"` (adjust the path) to get completio
 | `writeTable` | `file`, `sheet`, `from` | Writes a list of rows, replacing the sheet or file. |
 | `appendRow` | `file`, `sheet`, `values` | Appends one row, creating the file and header if needed. New columns are added. |
 
+**Image step:**
+
+| Step | Fields | What it does |
+|---|---|---|
+| `findImage` | `window`, `image` (PNG), `threshold` (0.9), `click`, `button`, `double`, `into`, `required` | Finds a reference picture in the window. Optionally clicks its center. `into` gets `{x, y, width, height, score}`. Cut references with `rpa snip` at the same display scale the robot runs at. |
+
 Every step also takes `label` (shown in logs and results), `timeout` (`"00:00:10"`, the default for
 element lookups) and `continueOnError`.
 

@@ -17,7 +17,7 @@ var registry = new DriverRegistry()
     .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
 
 // Step types implemented outside Core.
-IStepHandler[] handlers = [new Rpa.Data.DataStepHandler()];
+IStepHandler[] handlers = [new Rpa.Data.DataStepHandler(), new Rpa.Drivers.Vision.ImageStepHandler()];
 
 var root = new RootCommand("rpa - desktop automation robot");
 
@@ -196,6 +196,24 @@ recordCmd.SetAction(pr =>
     return steps.Count > 0 ? 0 : 2;
 });
 root.Subcommands.Add(recordCmd);
+
+// rpa snip --title "Pattern*" --client x,y,w,h --out file.png   (reference images for findImage)
+var snipTitleOpt = new Option<string>("--title") { Description = "Window title pattern.", Required = true };
+var snipRectOpt = new Option<string>("--client") { Description = "Region in the window's client area: x,y,width,height (physical pixels).", Required = true };
+var snipOutOpt = new Option<FileInfo>("--out") { Description = "PNG file to write.", Required = true };
+var snip = new Command("snip", "Save part of a window as a PNG, to use with findImage.") { snipTitleOpt, snipRectOpt, snipOutOpt };
+snip.SetAction(pr =>
+{
+    var hwnd = FindWindow(null, pr.GetValue(snipTitleOpt));
+    if (hwnd == 0) { Console.Error.WriteLine("Window not found."); return 1; }
+    var r = pr.GetValue(snipRectOpt)!.Split(',').Select(v => int.Parse(v, CultureInfo.InvariantCulture)).ToArray();
+    if (r.Length != 4) { Console.Error.WriteLine("--client needs x,y,width,height"); return 1; }
+    var file = pr.GetValue(snipOutOpt)!;
+    Rpa.Drivers.Vision.VisionDriver.Snip(hwnd, r[0], r[1], r[2], r[3], file.FullName);
+    Console.WriteLine(file.FullName);
+    return 0;
+});
+root.Subcommands.Add(snip);
 
 // rpa validate flow.json
 var flowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };

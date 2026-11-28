@@ -70,6 +70,13 @@ finally {
     $procs | Where-Object { -not $_.HasExited } | ForEach-Object { $_.Kill() }
 }
 
+# Reference image for the findImage flow, cut from a live fixture (the painted Save is at client 16,90 90x26).
+$snipProc = Start-Process (Join-Path $fx 'fixture-win32-x86.exe') -PassThru
+Start-Sleep -Seconds 2
+$snip = Rpa @('snip', '--title', 'RPA Fixture - Win32 (x86)', '--client', '16,90,90,26', '--out', (Join-Path $Root 'runs\save-button.png'))
+Check 'snip saves a reference image' { Test-Path (Join-Path $Root 'runs\save-button.png') }
+if (-not $snipProc.HasExited) { $snipProc.Kill() }
+
 # Phase 1: flows run end to end against fresh fixture instances.
 foreach ($run in @(
         @{ Name = 'flow: win32 fixture x86 (WM_SETTEXT, real click)'; Args = @('run', (Join-Path $Root 'samples\win32-fixture.flow.json'), '--var', 'arch=x86') },
@@ -79,6 +86,7 @@ foreach ($run in @(
         @{ Name = 'flow: gdihook on win32 fixture x64'; Args = @('run', (Join-Path $Root 'samples\gdihook-fixture.flow.json'), '--var', 'arch=x64') },
         @{ Name = 'flow: gdihook on WinForms painted panel (DrawText)'; Args = @('run', (Join-Path $Root 'samples\gdihook-winforms.flow.json')) },
         @{ Name = 'flow: data-driven (CSV in, Excel out, gdihook save per row)'; Args = @('run', (Join-Path $Root 'samples\data-driven.flow.json')) },
+        @{ Name = 'flow: findImage clicks the painted Save by its picture'; Args = @('run', (Join-Path $Root 'samples\image-fixture.flow.json')) },
         @{ Name = 'flow: vision (OCR) on the WinForms painted panel'; Args = @('run', (Join-Path $Root 'samples\vision-winforms.flow.json')) },
         @{ Name = 'flow: winforms fixture (UIA Value + Invoke)'; Args = @('run', (Join-Path $Root 'samples\winforms-fixture.flow.json')) })) {
     $o = Rpa $run.Args

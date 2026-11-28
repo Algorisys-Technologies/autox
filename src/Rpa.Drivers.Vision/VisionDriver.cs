@@ -60,7 +60,7 @@ public sealed partial class VisionDriver : IAutomationDriver
     }
 
     /// <summary>PrintWindow works when the window is partly covered; if it yields a blank image, copy the screen instead.</summary>
-    private static Bitmap Capture(nint hwnd, Rect bounds)
+    internal static Bitmap Capture(nint hwnd, Rect bounds)
     {
         var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp))
@@ -73,6 +73,21 @@ public sealed partial class VisionDriver : IAutomationDriver
                 g.CopyFromScreen(bounds.X, bounds.Y, 0, 0, new Size(bounds.Width, bounds.Height));
         }
         return bmp;
+    }
+
+    /// <summary>Saves a PNG of part of a window: client coordinates in physical pixels (what findImage matches against).</summary>
+    public static void Snip(nint hwnd, int clientX, int clientY, int width, int height, string path)
+    {
+        var bounds = Win32Window.Bounds(hwnd);
+        var (ox, oy) = Win32Window.ClientOrigin(hwnd);
+        using var shot = Capture(hwnd, bounds);
+        var x = ox - bounds.X + clientX;
+        var y = oy - bounds.Y + clientY;
+        if (x < 0 || y < 0 || x + width > shot.Width || y + height > shot.Height || width <= 0 || height <= 0)
+            throw new ArgumentOutOfRangeException(nameof(width), "The region is outside the window.");
+        using var part = shot.Clone(new System.Drawing.Rectangle(x, y, width, height), shot.PixelFormat);
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        part.Save(path, System.Drawing.Imaging.ImageFormat.Png);
     }
 
     private static bool IsBlank(Bitmap bmp)

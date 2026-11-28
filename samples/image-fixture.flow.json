@@ -1,0 +1,24 @@
+{
+  "$schema": "../schema/flow.schema.json",
+  "name": "image-fixture",
+  "variables": { "arch": "x86", "image": "../runs/save-button.png" },
+  "steps": [
+    { "type": "launch", "path": "../fixtures/fixture-win32-${arch}.exe" },
+    { "type": "wait", "for": { "window": { "title": "RPA Fixture - Win32 (${arch})" }, "paths": [{ "driver": "win32" }] } },
+    { "type": "typeText", "text": "Image", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "101" } }] }] } },
+    { "type": "typeText", "text": "Match", "target": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "win32", "steps": [{ "match": { "ctrlId": "102" } }] }] } },
+
+    { "type": "findImage", "label": "Click the painted Save button by its picture", "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "image": "${image}", "click": true, "into": "hit" },
+    { "type": "assert", "condition": "${hit.score} > 0.9" },
+
+    { "type": "wait", "label": "Status repainted", "timeout": "00:00:05", "for": { "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "paths": [{ "driver": "gdihook", "steps": [{ "match": { "text": "Status: saved Image Match" } }] }] } },
+
+    { "type": "findImage", "label": "An image that is not there", "window": { "title": "RPA Fixture - Win32 (${arch})" },
+      "image": "${image}", "threshold": 0.999, "required": false, "timeout": "00:00:01", "into": "none" },
+    { "type": "close", "window": { "title": "RPA Fixture - Win32 (${arch})" } }
+  ]
+}

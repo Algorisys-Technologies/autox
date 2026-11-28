@@ -52,13 +52,16 @@ rpa hook --title "RPA Fixture*"                      # inject the GDI hook, show
 rpa pick [--delay 5] [--gdihook]                     # hover an element; prints a selector (verified path per driver)
 rpa pick --title "RPA Fixture*" --client 150,59      # same, scripted: a point in the window's client area
 rpa record [--launch app.exe] [--out f.flow.json]    # record clicks and typing; Pause stops
+rpa snip --title "App*" --client x,y,w,h --out a.png # reference image for findImage
 rpa studio [--workspace dir] [--port 5170]           # web UI: edit, run, record, pick, inspect
 rpa validate flow.json                               # parse only
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
                   [--artifacts dir | --no-artifacts] # result.json + a screenshot of each failed step (default: runs/<flow>-<time>)
 ```
 
-Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `press`, `if`, `loop`, `set`, `log`, `assert`, `close`.
+Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `press`, `if`, `loop`, `set`, `log`, `assert`, `close`;
+data: `readTable`, `writeTable`, `appendRow`; image: `findImage`; browser: `browserOpen`, `browserGoto`, `browserClick`,
+`browserType`, `browserGetText`, `browserWait`, `browserEval`, `browserClose`.
 Text supports `${var}`; conditions support `== != > >= < <= contains startsWith matches && || !`.
 See `samples/` for working flows against the fixtures. Add `"$schema": "../schema/flow.schema.json"`
 to a flow file for completion and validation in VS Code and other editors. The schema is generated from
