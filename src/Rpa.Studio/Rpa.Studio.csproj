@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Local web server behind `rpa studio`: flow files, runs, pick and inspect over HTTP for the Studio UI. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+    <ProjectReference Include="..\Rpa.Drivers.Win32\Rpa.Drivers.Win32.csproj" />
+  </ItemGroup>
+</Project>

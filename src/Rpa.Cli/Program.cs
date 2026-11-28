@@ -99,65 +99,62 @@ var pick = new Command("pick", "Capture the element under the mouse and print a 
 pick.SetAction(pr =>
 {
     int x, y;
-    nint hwnd;
+    nint hwnd = 0;
     if (pr.GetValue(pickClientOpt) is { } client)
     {
         hwnd = FindWindow(null, pr.GetValue(pickTitleOpt));
         if (hwnd == 0) { Console.Error.WriteLine("--client needs --title matching a visible window."); return 1; }
         var xy = client.Split(',');
-        var (ox, oy) = Win32Window.ClientOrigin(hwnd);
-        (x, y) = (ox + int.Parse(xy[0], CultureInfo.InvariantCulture), oy + int.Parse(xy[1], CultureInfo.InvariantCulture));
+        (x, y) = ElementPicker.ClientToScreen(hwnd, int.Parse(xy[0], CultureInfo.InvariantCulture), int.Parse(xy[1], CultureInfo.InvariantCulture));
     }
     else
     {
         for (var i = pr.GetValue(delayOpt); i > 0; i--) { Console.Error.Write($"\rHover over the element... {i} "); Thread.Sleep(1000); }
         Console.Error.WriteLine();
         (x, y) = Win32Window.CursorPosition();
-        hwnd = Win32Window.RootWindowAt(x, y);
     }
-    if (hwnd == 0) { Console.Error.WriteLine($"No window at ({x},{y})."); return 1; }
-    var pid = Win32Window.ProcessId(hwnd);
-    Console.Error.WriteLine($"Point ({x},{y}) in window 0x{hwnd:X} \"{Win32Window.Text(hwnd)}\" class={Win32Window.ClassName(hwnd)} pid={pid}");
 
-    var containers = new HashSet<string> { "pane", "window", "client", "group", "dialog" };
-    var paths = new List<SelectorPath>();
-    var foundControl = false;
-    void TryDriver(IAutomationDriver d)
-    {
-        try
-        {
-            if (d.Probe(hwnd) == DriverFit.None) return;
-            var root = d.GetRoot(hwnd);
-            if (root is null) return;
-            var chain = SelectorBuilder.PathAt(root, x, y);
-            if (chain.Count == 0) { Console.Error.WriteLine($"  {d.Name,-8} nothing at this point"); return; }
-            var leaf = chain[^1].Info;
-            var path = SelectorBuilder.Build(d.Name, root, chain);
-            var ok = SelectorBuilder.Verify(root, path, chain[^1]);
-            Console.Error.WriteLine($"  {d.Name,-8} {leaf.Role} \"{leaf.Name}\" {leaf.Bounds} {(ok ? "verified" : "NOT verified, skipped")}");
-            if (!ok) return;
-            paths.Add(path);
-            foundControl |= !containers.Contains(leaf.Role ?? "");
-        }
-        catch (Exception ex) { Console.Error.WriteLine($"  {d.Name,-8} error: {ex.Message}"); }
-    }
-    foreach (var d in registry.All.Where(d => d.Name != "gdihook").OrderBy(d => d.Priority)) TryDriver(d);
-    if (pr.GetValue(pickGdiOpt) || !foundControl) TryDriver(gdihook);
-
-    var selector = new Selector
-    {
-        Window = new WindowMatch
-        {
-            Process = Path.GetFileName(Win32Window.ProcessImagePath(pid) ?? "") is { Length: > 0 } exe ? SelectorBuilder.Literal(exe) : null,
-            Class = SelectorBuilder.Literal(Win32Window.ClassName(hwnd)),
-            Title = Win32Window.Text(hwnd) is { Length: > 0 } t ? SelectorBuilder.Literal(t) : null,
-        },
-        Paths = paths,
-    };
-    Console.WriteLine(selector.ToJson());
-    return paths.Count > 0 ? 0 : 2;
+    var result = new ElementPicker(registry).PickAt(x, y, hwnd, pr.GetValue(pickGdiOpt));
+    Console.Error.WriteLine($"Point ({x},{y}) in window 0x{result.Window:X} \"{Win32Window.Text(result.Window)}\" class={Win32Window.ClassName(result.Window)}");
+    foreach (var r in result.Reports)
+        Console.Error.WriteLine(r.Error is null
+            ? $"  {r.Driver,-8} {r.Role} \"{r.Name}\" {r.Bounds} verified"
+            : $"  {r.Driver,-8} {(r.Role is null ? "" : $"{r.Role} \"{r.Name}\" ")}{r.Error}");
+    Console.WriteLine(result.Selector.ToJson());
+    return result.Selector.Paths.Count > 0 ? 0 : 2;
 });
 root.Subcommands.Add(pick);
+
+// rpa studio [--workspace dir] [--port 5170] [--no-browser]
+var wsOpt = new Option<DirectoryInfo?>("--workspace") { Description = "Folder with *.flow.json files. Default: the current folder." };
+var portOpt = new Option<int>("--port") { Description = "Local port.", DefaultValueFactory = _ => 5170 };
+var noBrowserOpt = new Option<bool>("--no-browser") { Description = "Do not open the browser." };
+var studio = new Command("studio", "Start Studio: a local web UI to edit, run and debug flows.") { wsOpt, portOpt, noBrowserOpt };
+studio.SetAction(async (pr, ct) =>
+{
+    var staticDir = new[]
+    {
+        Environment.GetEnvironmentVariable("RPA_STUDIO_DIR"),
+        Path.Combine(AppContext.BaseDirectory, "studio"),
+        Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "studio")),
+    }.FirstOrDefault(d => d is not null && File.Exists(Path.Combine(d, "index.html")));
+
+    var server = new Rpa.Studio.StudioServer(new Rpa.Studio.StudioOptions
+    {
+        Workspace = pr.GetValue(wsOpt)?.FullName ?? Environment.CurrentDirectory,
+        Port = pr.GetValue(portOpt),
+        StaticDirectory = staticDir,
+        Registry = registry,
+    });
+    Console.WriteLine($"Studio: {server.Url}");
+    if (staticDir is null) Console.WriteLine("(UI files not found: serving the API only. Build them with scripts/build.sh.)");
+    Console.WriteLine("Press Ctrl+C to stop.");
+    if (!pr.GetValue(noBrowserOpt) && staticDir is not null)
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(server.Url) { UseShellExecute = true });
+    await server.RunAsync(ct);
+    return 0;
+});
+root.Subcommands.Add(studio);
 
 // rpa validate flow.json
 var flowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };

@@ -10,7 +10,8 @@ namespace Rpa.Core.Runtime;
 /// Every step is recorded in <see cref="FlowResult.Steps"/>. With <paramref name="artifactsDirectory"/> set,
 /// the screen is captured when a step fails.
 /// </summary>
-public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null, string? artifactsDirectory = null)
+public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null, string? artifactsDirectory = null,
+    Action<StepRecord>? onStep = null)
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
@@ -48,7 +49,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
             try
             {
                 await RunStepAsync(step, vars, depth, id + ".", ct);
-                _records.Add(new StepRecord(id, type, step.Label, StepStatus.Ok, sw.Elapsed, null, null));
+                Record(new StepRecord(id, type, step.Label, StepStatus.Ok, sw.Elapsed, null, null));
                 _log($"{name} ok ({sw.ElapsedMilliseconds} ms)");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -56,11 +57,17 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 // Capture only where the failure happened, not again in each enclosing if/loop.
                 var screenshot = ex is StepFailedException ? null : Capture(id);
                 var status = step.ContinueOnError ? StepStatus.FailedContinued : StepStatus.Failed;
-                _records.Add(new StepRecord(id, type, step.Label, status, sw.Elapsed, ex.Message, screenshot));
+                Record(new StepRecord(id, type, step.Label, status, sw.Elapsed, ex.Message, screenshot));
                 if (!step.ContinueOnError) throw new StepFailedException(name, ex);
                 _log($"{name} FAILED, continuing: {ex.Message}");
             }
         }
+    }
+
+    private void Record(StepRecord r)
+    {
+        _records.Add(r);
+        onStep?.Invoke(r);
     }
 
     private string? Capture(string stepId)

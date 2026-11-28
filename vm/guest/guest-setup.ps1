@@ -6,7 +6,7 @@
   - makes PowerShell the default SSH shell
   - enables auto-logon. UI automation needs a logged-in, unlocked desktop session.
   - turns off the screen saver, lock screen and display sleep
-  - installs the .NET 10 Desktop Runtime (rpa.exe and the WinForms fixture are framework-dependent)
+  - installs the .NET 10 Desktop and ASP.NET Core runtimes (rpa.exe and the WinForms fixture are framework-dependent)
   - logs to C:\rpa-guest-setup.log
 
   vm/create-vm.sh adds this script to the unattended-install ISO, so it runs by itself at first logon.
@@ -50,6 +50,11 @@ if (-not (Test-Path "$env:ProgramFiles\dotnet\shared\Microsoft.WindowsDesktop.Ap
     $installer = Join-Path $env:TEMP 'dotnet-install.ps1'
     Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile $installer -UseBasicParsing
     & $installer -Runtime windowsdesktop -Channel 10.0 -InstallDir "$env:ProgramFiles\dotnet"
+}
+if (-not (Test-Path "$env:ProgramFiles\dotnet\shared\Microsoft.AspNetCore.App\10.*")) {   # rpa studio
+    $installer = Join-Path $env:TEMP 'dotnet-install.ps1'
+    if (-not (Test-Path $installer)) { Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile $installer -UseBasicParsing }
+    & $installer -Runtime aspnetcore -Channel 10.0 -InstallDir "$env:ProgramFiles\dotnet"
 }
 
 New-Item -ItemType Directory -Force C:\rpa | Out-Null

@@ -61,11 +61,11 @@ public sealed class SelectorEngine(DriverRegistry drivers, IDesktop desktop)
 
 public sealed class ElementNotFoundException(Selector selector, TimeSpan timeout,
     IReadOnlyDictionary<string, string>? driverErrors = null, int matchingWindows = -1)
-    : Exception(Message(selector, timeout, driverErrors, matchingWindows))
+    : Exception(BuildMessage(selector, timeout, driverErrors, matchingWindows))
 {
     public IReadOnlyDictionary<string, string> DriverErrors { get; } = driverErrors ?? new Dictionary<string, string>();
 
-    private static string Message(Selector s, TimeSpan timeout, IReadOnlyDictionary<string, string>? errors, int windows)
+    private static string BuildMessage(Selector s, TimeSpan timeout, IReadOnlyDictionary<string, string>? errors, int windows)
     {
         var msg = $"Element not found within {timeout.TotalSeconds:0.#}s. Window: {Describe(s.Window)}";
         msg += windows switch { 0 => " (no matching window)", > 0 => $" ({windows} matching window{(windows == 1 ? "" : "s")})", _ => "" };

@@ -13,5 +13,6 @@
     <ProjectReference Include="..\Rpa.Drivers.Uia\Rpa.Drivers.Uia.csproj" />
     <ProjectReference Include="..\Rpa.Drivers.Msaa\Rpa.Drivers.Msaa.csproj" />
     <ProjectReference Include="..\Rpa.Drivers.GdiHook\Rpa.Drivers.GdiHook.csproj" />
+    <ProjectReference Include="..\Rpa.Studio\Rpa.Studio.csproj" />
   </ItemGroup>
 </Project>

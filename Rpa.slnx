@@ -10,6 +10,7 @@
     <Project Path="src/Rpa.Drivers.Msaa/Rpa.Drivers.Msaa.csproj" />
     <Project Path="src/Rpa.Drivers.Uia/Rpa.Drivers.Uia.csproj" />
     <Project Path="src/Rpa.Drivers.Win32/Rpa.Drivers.Win32.csproj" />
+    <Project Path="src/Rpa.Studio/Rpa.Studio.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Rpa.Core.Tests/Rpa.Core.Tests.csproj" />

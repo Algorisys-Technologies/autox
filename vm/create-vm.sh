@@ -60,6 +60,11 @@ open(p, 'w', encoding='utf-8').write(s)
 PY
   mkisofs -quiet -J -o "$VM/unattended.iso" "$VM/unattended/"
   echo "Added guest-setup.ps1 to the unattended ISO."
+elif ! cmp -s "$REPO/vm/guest/guest-setup.ps1" "$VM/unattended/guest-setup.ps1"; then
+  # The script changed since the ISO was built. Only matters before Windows is installed (it runs at first logon).
+  cp "$REPO/vm/guest/guest-setup.ps1" "$VM/unattended/"
+  mkisofs -quiet -J -o "$VM/unattended.iso" "$VM/unattended/"
+  echo "Refreshed guest-setup.ps1 in the unattended ISO."
 fi
 
 # --- check that the downloads are real ISOs, not HTML error pages
