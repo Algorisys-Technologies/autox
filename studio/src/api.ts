@@ -38,7 +38,14 @@ export interface Info { version: string; workspace: string; drivers: string[] }
 export interface FlowSummary { file: string; name?: string; steps: number; error?: string }
 export interface Validation { name?: string; steps: number; error?: string }
 export type StepStatus = 'ok' | 'failed' | 'failedContinued' | 'failedHandled';
-export interface StepRecord { id: string; type: string; label?: string; status: StepStatus; elapsed: string; error?: string; screenshot?: string }
+export interface StepRecord { id: string; type: string; label?: string; status: StepStatus; elapsed: string; error?: string; screenshot?: string; path?: string }
+export type DebugCommand = 'continue' | 'stepOver' | 'stepInto' | 'stepOut' | 'pause';
+/** The run is paused before this step. path is the step's place in the flow JSON ("2.then.0"), id its run id ("3.1"). */
+export interface DebugPause {
+  position: { id: string; path: string; type: string; label?: string; depth: number };
+  variables: Record<string, string>;
+  reason: 'breakpoint' | 'step' | 'paused';
+}
 export interface RunSummary {
   id: string; flow: string; file: string; started: string; done: boolean;
   success?: boolean; error?: string; elapsedMs?: number; variables?: Record<string, string>;
@@ -63,8 +70,19 @@ export const api = {
   saveFlow: (file: string, text: string) =>
     call<Validation>(`/flows/${flowPath(file)}`, { method: 'PUT', body: text, headers: { 'Content-Type': 'application/json' } }),
   validate: (text: string) => call<Validation>('/validate', { method: 'POST', body: text, headers: { 'Content-Type': 'application/json' } }),
-  startRun: (file: string, vars: Record<string, string>) =>
-    call<{ id: string }>('/runs', { method: 'POST', body: JSON.stringify({ file, vars }), headers: { 'Content-Type': 'application/json' } }),
+  startRun: (file: string, vars: Record<string, string>, debug?: { breakpoints: string[]; stopAtStart: boolean }) =>
+    call<{ id: string }>('/runs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ file, vars, debug: !!debug, breakpoints: debug?.breakpoints, stopAtStart: debug?.stopAtStart }),
+    }),
+  debug: (id: string, command: DebugCommand) =>
+    call<void>(`/runs/${enc(id)}/debug`, { method: 'POST', body: JSON.stringify({ command }), headers: { 'Content-Type': 'application/json' } }),
+  setBreakpoints: (id: string, paths: string[]) =>
+    call<void>(`/runs/${enc(id)}/breakpoints`, { method: 'PUT', body: JSON.stringify({ paths }), headers: { 'Content-Type': 'application/json' } }),
+  evaluate: (id: string, expression: string) =>
+    call<{ value: string }>(`/runs/${enc(id)}/evaluate`, { method: 'POST', body: JSON.stringify({ expression }), headers: { 'Content-Type': 'application/json' } }),
+  setVariable: (id: string, name: string, value: string) =>
+    call<DebugPause>(`/runs/${enc(id)}/variables`, { method: 'POST', body: JSON.stringify({ name, value }), headers: { 'Content-Type': 'application/json' } }),
   cancelRun: (id: string) => call<void>(`/runs/${enc(id)}/cancel`, { method: 'POST' }),
   windows: () => call<WindowInfo[]>('/windows'),
   inspect: (hwnd: string, driver?: string, depth = 6) =>

@@ -163,12 +163,41 @@ public sealed class StudioServer
         api.MapPost("/runs", (RunRequest r) =>
         {
             if (ResolveFlow(r.File) is not { } path || !File.Exists(path)) return Results.NotFound(new { error = $"No flow '{r.File}'." });
-            var run = _runs.Start(path, r.Vars ?? []);
+            var debug = r.Debug == true ? new DebugSession(r.Breakpoints ?? [], stopAtStart: r.StopAtStart == true) : null;
+            var run = _runs.Start(path, r.Vars ?? [], debug);
             return run is null ? Results.Conflict(new { error = "Another run is in progress." }) : Results.Ok(new { run.Id });
         });
         api.MapGet("/runs", () => _runs.All.Select(r => r.Summary()));
         api.MapGet("/runs/{id}", (string id) => _runs.Get(id) is { } r ? Results.Ok(r.Snapshot()) : Results.NotFound());
         api.MapPost("/runs/{id}/cancel", (string id) => { _runs.Get(id)?.Cancel(); return Results.Ok(); });
+
+        // ---- debugger (runs started with "debug": true)
+        api.MapPost("/runs/{id}/debug", (string id, DebugRequest d) =>
+        {
+            if (_runs.Get(id)?.Debug is not { } dbg) return Results.NotFound(new { error = "No debug session for this run." });
+            if (!Enum.TryParse<DebugCommand>(d.Command, ignoreCase: true, out var cmd))
+                return Results.BadRequest(new { error = "command must be continue, stepOver, stepInto, stepOut or pause." });
+            return dbg.Send(cmd) ? Results.Ok() : Results.Conflict(new { error = cmd == DebugCommand.Pause ? "Already paused." : "The run is not paused." });
+        });
+        api.MapPut("/runs/{id}/breakpoints", (string id, BreakpointsRequest b) =>
+        {
+            if (_runs.Get(id)?.Debug is not { } dbg) return Results.NotFound(new { error = "No debug session for this run." });
+            dbg.SetBreakpoints(b.Paths ?? []);
+            return Results.Ok();
+        });
+        api.MapPost("/runs/{id}/evaluate", (string id, EvaluateRequest e) =>
+        {
+            if (_runs.Get(id)?.Debug is not { } dbg) return Results.NotFound(new { error = "No debug session for this run." });
+            try { return Results.Ok(new { value = dbg.Evaluate(e.Expression ?? "") }); }
+            catch (Exception ex) when (ex is InvalidOperationException or KeyNotFoundException) { return Results.BadRequest(new { error = ex.Message }); }
+        });
+        api.MapPost("/runs/{id}/variables", (string id, SetVariableRequest v) =>
+        {
+            if (_runs.Get(id)?.Debug is not { } dbg) return Results.NotFound(new { error = "No debug session for this run." });
+            if (string.IsNullOrWhiteSpace(v.Name)) return Results.BadRequest(new { error = "name is required." });
+            try { dbg.SetVariable(v.Name, v.Value ?? ""); return Results.Ok(dbg.Current); }
+            catch (InvalidOperationException ex) { return Results.Conflict(new { error = ex.Message }); }
+        });
         api.MapGet("/runs/{id}/events", async (string id, HttpContext ctx) =>
         {
             if (_runs.Get(id) is not { } run) { ctx.Response.StatusCode = 404; return; }
@@ -323,7 +352,11 @@ public sealed class StudioServer
 
     private sealed record FlowSummary(string File, string? Name, int Steps, string? Error);
     private sealed record ValidationResult(string? Name, int Steps, string? Error);
-    private sealed record RunRequest(string File, Dictionary<string, string>? Vars);
+    private sealed record RunRequest(string File, Dictionary<string, string>? Vars, bool? Debug, string[]? Breakpoints, bool? StopAtStart);
+    private sealed record DebugRequest(string Command);
+    private sealed record BreakpointsRequest(string[]? Paths);
+    private sealed record EvaluateRequest(string? Expression);
+    private sealed record SetVariableRequest(string Name, string? Value);
     private sealed record PickRequest(int? DelaySeconds, bool? GdiHook, string? Hwnd, int? ClientX, int? ClientY);
 }
 
@@ -338,7 +371,7 @@ internal sealed class RunManager(DriverRegistry registry, IReadOnlyList<IStepHan
     public IEnumerable<StudioRun> All => _runs.Values.OrderByDescending(r => r.Started);
     public StudioRun? Get(string id) => _runs.GetValueOrDefault(id);
 
-    public StudioRun? Start(string flowPath, Dictionary<string, string> vars)
+    public StudioRun? Start(string flowPath, Dictionary<string, string> vars, DebugSession? debug = null)
     {
         lock (_gate)
         {
@@ -347,7 +380,7 @@ internal sealed class RunManager(DriverRegistry registry, IReadOnlyList<IStepHan
             var id = $"{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid().ToString("N")[..6]}";
             // The flow name is user text: keep only safe characters for the folder name.
             var safe = new string(flow.Name.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_').ToArray());
-            var run = new StudioRun(id, flow, flowPath, Path.Combine(runsDirectory, $"{(safe.Length > 0 ? safe[..Math.Min(safe.Length, 60)] : "flow")}-{id}"));
+            var run = new StudioRun(id, flow, flowPath, Path.Combine(runsDirectory, $"{(safe.Length > 0 ? safe[..Math.Min(safe.Length, 60)] : "flow")}-{id}"), debug);
             _runs[id] = run;
             // Keep the last runs only (their artifacts stay on disk).
             foreach (var old in _runs.Values.Where(r => r.Done).OrderByDescending(r => r.Started).Skip(MaxRuns).ToList())
@@ -361,8 +394,10 @@ internal sealed class RunManager(DriverRegistry registry, IReadOnlyList<IStepHan
 
 internal sealed record RunEvent(string Kind, object Data);
 
-internal sealed class StudioRun(string id, Flow flow, string flowPath, string artifactsDirectory)
+internal sealed class StudioRun(string id, Flow flow, string flowPath, string artifactsDirectory, DebugSession? debug = null)
 {
+    public DebugSession? Debug => debug;
+
     private readonly List<RunEvent> _events = [];
     private readonly Lock _lock = new();
     private readonly CancellationTokenSource _cts = new();
@@ -383,6 +418,11 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
     {
         // A dedicated thread keeps the run off the web server's request threads. The runner awaits, so later
         // steps continue on thread-pool (MTA) threads; UIA and MSAA work from MTA.
+        if (debug is not null)
+        {
+            debug.Paused += p => Publish("paused", p);
+            debug.Resumed += c => Publish("resumed", c.ToString());
+        }
         var thread = new Thread(() =>
         {
             try
@@ -392,7 +432,7 @@ internal sealed class StudioRun(string id, Flow flow, string flowPath, string ar
                     log: line => Publish("log", line),
                     artifactsDirectory: artifactsDirectory,
                     onStep: step => Publish("step", step with { Screenshot = step.Screenshot is null ? null : Path.GetFileName(step.Screenshot) }),
-                    handlers: handlers, baseDirectory: Path.GetDirectoryName(flowPath));
+                    handlers: handlers, baseDirectory: Path.GetDirectoryName(flowPath), debugger: debug);
                 _result = runner.RunAsync(flow, vars, _cts.Token).GetAwaiter().GetResult();
             }
             catch (OperationCanceledException)

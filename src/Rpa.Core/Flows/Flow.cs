@@ -33,6 +33,34 @@ public sealed record Flow
         return schema;
     }
 
+    /// <summary>
+    /// Every step with its path, depth-first in flow order. Paths match the debugger and Studio:
+    /// "0", "2.then.0", "3.body.1", "4.try.0", "4.catch.0", "4.finally.0".
+    /// </summary>
+    public IEnumerable<(string Path, int Depth, FlowStep Step)> Walk() => Walk(Steps, "", 0);
+
+    private static IEnumerable<(string, int, FlowStep)> Walk(List<FlowStep> steps, string prefix, int depth)
+    {
+        for (var i = 0; i < steps.Count; i++)
+        {
+            var path = prefix + i;
+            yield return (path, depth, steps[i]);
+            foreach (var (branch, list) in Branches(steps[i]))
+                foreach (var child in Walk(list, $"{path}.{branch}.", depth + 1))
+                    yield return child;
+        }
+    }
+
+    /// <summary>The child step lists of a container step, with their JSON names.</summary>
+    public static IEnumerable<(string Name, List<FlowStep> Steps)> Branches(FlowStep step) => step switch
+    {
+        IfStep s => [("then", s.Then), ("else", s.Else)],
+        LoopStep s => [("body", s.Body)],
+        TryStep s => s.Catch is null ? [("try", s.Body), ("finally", s.Finally)] : [("try", s.Body), ("catch", s.Catch), ("finally", s.Finally)],
+        RetryStep s => [("body", s.Body)],
+        _ => [],
+    };
+
     public string ToJson() => JsonSerializer.Serialize(this, Json);
     public static Flow FromJson(string json) =>
         JsonSerializer.Deserialize<Flow>(json, Json) ?? throw new JsonException("Empty flow.");

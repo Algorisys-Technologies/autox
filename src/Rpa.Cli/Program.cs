@@ -262,11 +262,13 @@ root.Subcommands.Add(agentCmd);
 
 // rpa validate flow.json
 var flowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };
-var validate = new Command("validate", "Parse and validate a flow without running it.") { flowArg };
+var outlineOpt = new Option<bool>("--outline") { Description = "Also list every step with its path (for --break)." };
+var validate = new Command("validate", "Parse and validate a flow without running it.") { flowArg, outlineOpt };
 validate.SetAction(pr =>
 {
     var flow = Flow.FromJson(File.ReadAllText(pr.GetValue(flowArg)!.FullName));
     Console.WriteLine($"Flow '{flow.Name}' v{flow.Version}: {flow.Steps.Count} top-level steps parsed.");
+    if (pr.GetValue(outlineOpt)) foreach (var line in ConsoleDebugger.Outline(flow)) Console.WriteLine(line);
     return 0;
 });
 root.Subcommands.Add(validate);
@@ -295,12 +297,14 @@ vbinfo.SetAction(pr =>
 });
 root.Subcommands.Add(vbinfo);
 
-// rpa run flow.json [--var name=value ...] [--artifacts dir | --no-artifacts]
+// rpa run flow.json [--var name=value ...] [--artifacts dir | --no-artifacts] [--debug] [--break path ...]
 var runFlowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };
 var varOpt = new Option<string[]>("--var") { Description = "Set a flow variable: --var name=value (repeatable).", AllowMultipleArgumentsPerToken = false };
 var artifactsOpt = new Option<string?>("--artifacts") { Description = "Folder for result.json and failure screenshots. Default: runs/<flow>-<timestamp> in the current folder." };
 var noArtifactsOpt = new Option<bool>("--no-artifacts") { Description = "Do not write result.json or screenshots." };
-var run = new Command("run", "Run a flow.") { runFlowArg, varOpt, artifactsOpt, noArtifactsOpt };
+var debugOpt = new Option<bool>("--debug") { Description = "Pause before the first step and debug in the terminal (h for help)." };
+var breakOpt = new Option<string[]>("--break") { Description = "Breakpoint at a step path, e.g. 0 or 2.then.1 (repeatable; see rpa validate --outline). Implies debugging." };
+var run = new Command("run", "Run a flow.") { runFlowArg, varOpt, artifactsOpt, noArtifactsOpt, debugOpt, breakOpt };
 run.SetAction(async (pr, ct) =>
 {
     var file = pr.GetValue(runFlowArg)!;
@@ -312,11 +316,28 @@ run.SetAction(async (pr, ct) =>
     var artifacts = pr.GetValue(noArtifactsOpt) ? null
         : pr.GetValue(artifactsOpt) ?? Path.Combine(Environment.CurrentDirectory, "runs", $"{flow.Name}-{DateTime.Now:yyyyMMdd-HHmmss}");
 
+    var breaks = pr.GetValue(breakOpt) ?? [];
+    using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+    DebugSession? debug = null;
+    if (pr.GetValue(debugOpt) || breaks.Length > 0)
+    {
+        debug = new DebugSession(breaks, stopAtStart: pr.GetValue(debugOpt));
+        _ = new ConsoleDebugger(debug, flow, Console.In, Console.Out, stop.Cancel);
+        var paths = flow.Walk().Select(w => w.Path).ToHashSet();
+        foreach (var b in breaks.Where(b => !paths.Contains(b))) Console.Error.WriteLine($"warning: no step has path {b} (see rpa validate --outline)");
+    }
+
     var desktop = new Win32Desktop { BaseDirectory = file.DirectoryName! };
     var runner = new FlowRunner(new SelectorEngine(registry, desktop), desktop, Console.WriteLine, artifacts,
-        handlers: handlers, baseDirectory: file.DirectoryName);
-    Console.WriteLine($"Running '{flow.Name}'");
-    var result = await runner.RunAsync(flow, inputs, ct);
+        handlers: handlers, baseDirectory: file.DirectoryName, debugger: debug);
+    Console.WriteLine($"Running '{flow.Name}'{(debug is null ? "" : " in the debugger (h for help)")}");
+    FlowResult result;
+    try { result = await runner.RunAsync(flow, inputs, stop.Token); }
+    catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+    {
+        Console.WriteLine("Stopped from the debugger.");
+        return 1;
+    }
     Console.WriteLine(result.Success ? $"PASSED in {result.Elapsed.TotalSeconds:0.0}s" : $"FAILED in {result.Elapsed.TotalSeconds:0.0}s: {result.Error}");
     foreach (var (k, v) in result.Variables) Console.WriteLine($"  {k} = {Variables.ToText(v)}");
 

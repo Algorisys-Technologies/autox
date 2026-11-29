@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  api, type FlowSummary, type Info, type InspectResult, type PickResult, type RunSummary, type StepRecord,
+  api, type DebugCommand, type DebugPause, type FlowSummary, type Info, type InspectResult, type PickResult, type RunSummary, type StepRecord,
   type TreeNode, type Validation, type WindowInfo,
 } from './api';
 import { JsonEditor, type JsonEditorHandle } from './JsonEditor';
@@ -18,6 +18,15 @@ const NEW_FLOW = (name: string) => `{
 
 type Tab = 'run' | 'record' | 'pick' | 'inspect';
 
+/** Breakpoints are kept per flow file in this browser only. */
+const bpKey = (file: string) => `rpa-breakpoints:${file}`;
+function loadBreakpoints(file: string): Set<string> {
+  try { return new Set(JSON.parse(localStorage.getItem(bpKey(file)) ?? '[]') as string[]); } catch { return new Set(); }
+}
+function storeBreakpoints(file: string, bps: Set<string>) {
+  try { localStorage.setItem(bpKey(file), JSON.stringify([...bps])); } catch { /* storage may be blocked */ }
+}
+
 export function App() {
   const [info, setInfo] = useState<Info>();
   const [flows, setFlows] = useState<FlowSummary[]>([]);
@@ -30,6 +39,23 @@ export function App() {
   const [view, setView] = useState<'steps' | 'json'>('steps');
   const editor = useRef<JsonEditorHandle | null>(null);
   const dirty = text !== saved;
+  const [breakpoints, setBreakpoints] = useState<Set<string>>(new Set());
+  const [pausedAt, setPausedAt] = useState<string>();
+
+  useEffect(() => { setBreakpoints(file ? loadBreakpoints(file) : new Set()); }, [file]);
+  const toggleBreakpoint = useCallback((path: string) => {
+    if (!file) return;
+    setBreakpoints(prev => {
+      const next = new Set(prev);
+      if (!next.delete(path)) next.add(path);
+      storeBreakpoints(file, next);
+      return next;
+    });
+  }, [file]);
+  const onPaused = useCallback((path?: string) => {
+    setPausedAt(path);
+    if (path) { setView('steps'); setTab('run'); }
+  }, []);
 
   const refreshFlows = useCallback(() => api.flows().then(setFlows).catch(e => setError(String(e.message ?? e))), []);
 
@@ -123,7 +149,8 @@ export function App() {
         </div>
         {error && <div className="banner bad">{error}</div>}
         {!file && <div className="empty muted">Pick a flow on the left, or create one.</div>}
-        {file && view === 'steps' && <StepsEditor text={text} onChange={setText} />}
+        {file && view === 'steps' && <StepsEditor text={text} onChange={setText}
+          breakpoints={breakpoints} onToggleBreakpoint={toggleBreakpoint} current={pausedAt} />}
         {file && view === 'json' && <JsonEditor value={text} onChange={setText} serverError={check?.error} handleRef={editor} />}
       </main>
 
@@ -133,7 +160,10 @@ export function App() {
             <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t}</button>
           ))}
         </nav>
-        {tab === 'run' && <RunPanel file={file} dirty={dirty} save={save} />}
+        {/* Kept mounted while hidden so a debug session survives switching tabs. */}
+        <div hidden={tab !== 'run'}>
+          <RunPanel file={file} dirty={dirty} save={save} breakpoints={breakpoints} onPaused={onPaused} />
+        </div>
         {tab === 'record' && <RecordPanel insert={s => { setView('json'); setTimeout(() => editor.current?.insert(s), 0); }} canInsert={!!file}
           saveAs={async (name, steps) => {
             const f = `${name}.flow.json`;
@@ -149,8 +179,15 @@ export function App() {
 
 // ------------------------------------------------------------------ run
 
-function RunPanel({ file, dirty, save }: { file?: string; dirty: boolean; save(): Promise<void> }) {
+function RunPanel({ file, dirty, save, breakpoints, onPaused }: {
+  file?: string; dirty: boolean; save(): Promise<void>; breakpoints: Set<string>; onPaused(path?: string): void;
+}) {
   const [runId, setRunId] = useState<string>();
+  const [debugging, setDebugging] = useState(false);
+  const [pause, setPause] = useState<DebugPause>();
+  const [watch, setWatch] = useState('');
+  const [watchResult, setWatchResult] = useState<{ value?: string; error?: string }>();
+  const [editing, setEditing] = useState<{ name: string; value: string }>();
   const [steps, setSteps] = useState<StepRecord[]>([]);
   const [log, setLog] = useState<string[]>([]);
   const [summary, setSummary] = useState<RunSummary>();
@@ -161,17 +198,18 @@ function RunPanel({ file, dirty, save }: { file?: string; dirty: boolean; save()
 
   useEffect(() => () => abort.current?.abort(), []);
 
-  const start = async () => {
+  const start = async (debug = false, stopAtStart = false) => {
     if (!file) return;
     if (dirty) await save();
     setSteps([]); setLog([]); setSummary(undefined); setErr(undefined); setShot(undefined);
+    setDebugging(debug); setPause(undefined); setWatchResult(undefined); onPaused(undefined);
     const parsed: Record<string, string> = {};
     for (const line of vars.split('\n')) {
       const i = line.indexOf('=');
       if (i > 0) parsed[line.slice(0, i).trim()] = line.slice(i + 1);
     }
     try {
-      const { id } = await api.startRun(file, parsed);
+      const { id } = await api.startRun(file, parsed, debug ? { breakpoints: [...breakpoints], stopAtStart } : undefined);
       setRunId(id);
       abort.current?.abort();
       const ctl = new AbortController();
@@ -179,9 +217,48 @@ function RunPanel({ file, dirty, save }: { file?: string; dirty: boolean; save()
       api.events(id, (kind, data) => {
         if (kind === 'log') setLog(l => [...l, data as string]);
         else if (kind === 'step') setSteps(s => [...s, data as StepRecord]);
-        else if (kind === 'done') setSummary(data as RunSummary);
+        else if (kind === 'paused') { const p = data as DebugPause; setPause(p); onPaused(p.position.path); }
+        else if (kind === 'resumed') { setPause(undefined); setEditing(undefined); onPaused(undefined); }
+        else if (kind === 'done') { setSummary(data as RunSummary); setPause(undefined); onPaused(undefined); }
       }, ctl.signal).catch(e => { if (!ctl.signal.aborted) setErr(String(e.message ?? e)); });
     } catch (e) { setErr(String((e as Error).message)); }
+  };
+
+  const running = !!runId && !summary;
+
+  // Breakpoints changed while debugging: send them to the running session.
+  useEffect(() => {
+    if (running && debugging && runId) api.setBreakpoints(runId, [...breakpoints]).catch(() => {});
+  }, [breakpoints, running, debugging, runId]);
+
+  const command = useCallback((c: DebugCommand) => {
+    if (runId) api.debug(runId, c).catch(e => setErr(String(e.message ?? e)));
+  }, [runId]);
+
+  // F5 continue (or start debugging), F10 step over, F11 step into, Shift+F11 step out, Shift+F5 stop.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!['F5', 'F10', 'F11'].includes(e.key)) return;
+      e.preventDefault();
+      if (e.key === 'F5' && e.shiftKey) { if (running && runId) api.cancelRun(runId); return; }
+      if (!running) { if (e.key === 'F5') start(true); else if (e.key === 'F10' || e.key === 'F11') start(true, true); return; }
+      if (!pause) return;
+      command(e.key === 'F5' ? 'continue' : e.key === 'F10' ? 'stepOver' : e.shiftKey ? 'stepOut' : 'stepInto');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  const evaluate = async () => {
+    if (!runId || !watch.trim()) return;
+    try { setWatchResult({ value: (await api.evaluate(runId, watch)).value }); }
+    catch (e) { setWatchResult({ error: String((e as Error).message) }); }
+  };
+
+  const saveVariable = async () => {
+    if (!runId || !editing) return;
+    try { setPause(await api.setVariable(runId, editing.name, editing.value)); setEditing(undefined); }
+    catch (e) { setErr(String((e as Error).message)); }
   };
 
   const showShot = async (name: string) => {
@@ -189,20 +266,66 @@ function RunPanel({ file, dirty, save }: { file?: string; dirty: boolean; save()
     try { setShot(await api.imageUrl(runId, name)); } catch (e) { setErr(String((e as Error).message)); }
   };
 
-  const running = !!runId && !summary;
   return (
     <div className="panel">
       <label className="muted">Variables (name=value per line)</label>
       <textarea rows={3} value={vars} onChange={e => setVars(e.target.value)} placeholder="arch=x86" />
       <div className="row">
-        <button className="primary" onClick={start} disabled={!file || running}>{running ? 'Running…' : 'Run'}</button>
-        {running && <button onClick={() => runId && api.cancelRun(runId)}>Cancel</button>}
+        <button className="primary" onClick={() => start()} disabled={!file || running}>{running && !debugging ? 'Running…' : 'Run'}</button>
+        <button onClick={() => start(true)} disabled={!file || running}
+          title={`Run and pause at breakpoints (F5). F10/F11 start paused at the first step. ${breakpoints.size} breakpoint(s).`}>
+          {running && debugging ? 'Debugging…' : 'Debug'}
+        </button>
+        {running && <button onClick={() => runId && api.cancelRun(runId)} title="Shift+F5">Stop</button>}
         {summary && <span className={summary.success ? 'good' : 'bad'}>
           {summary.success ? '✓ passed' : '✗ failed'} in {((summary.elapsedMs ?? 0) / 1000).toFixed(1)}s
         </span>}
       </div>
       {err && <div className="banner bad">{err}</div>}
       {summary?.error && <div className="banner bad">{summary.error}</div>}
+
+      {running && debugging && (
+        <div className="debugbar">
+          <span className="where small">
+            {pause
+              ? <>Paused before step <span className="mono" title={`path ${pause.position.path}`}>{pause.position.id}</span> {pause.position.type}
+                  {pause.position.label ? ` "${pause.position.label}"` : ''} <span className="muted">({pause.reason})</span></>
+              : <span className="muted">Running… set a breakpoint (●) on a step, or</span>}
+          </span>
+          {pause ? <>
+            <button className="primary" onClick={() => command('continue')} title="F5">▶ Continue</button>
+            <button onClick={() => command('stepOver')} title="F10: run this step, including the steps inside it">Step over</button>
+            <button onClick={() => command('stepInto')} title="F11: pause at the very next step">Step into</button>
+            <button onClick={() => command('stepOut')} title="Shift+F11: run to the end of the current list">Step out</button>
+          </> : <button onClick={() => command('pause')}>❚❚ Pause</button>}
+        </div>
+      )}
+
+      {pause && (
+        <>
+          <details open>
+            <summary>Variables (click a value to change it)</summary>
+            <table className="kv"><tbody>
+              {Object.entries(pause.variables).map(([k, v]) => (
+                <tr key={k}>
+                  <td>{k}</td>
+                  {editing?.name === k
+                    ? <td><input autoFocus value={editing.value} onChange={e => setEditing({ name: k, value: e.target.value })}
+                        onKeyDown={e => { if (e.key === 'Enter') saveVariable(); if (e.key === 'Escape') setEditing(undefined); }}
+                        onBlur={() => setEditing(undefined)} /></td>
+                    : <td className="mono edit" onClick={() => setEditing({ name: k, value: v })}>{v}</td>}
+                </tr>
+              ))}
+            </tbody></table>
+          </details>
+          <div className="row">
+            <input placeholder="watch: row.Name or Total ${total}" value={watch} onChange={e => setWatch(e.target.value)}
+              onKeyDown={e => { if (e.key === 'Enter') evaluate(); }} />
+            <button onClick={evaluate}>Evaluate</button>
+          </div>
+          {watchResult && <div className={`small mono ${watchResult.error ? 'bad' : ''}`}>{watchResult.error ?? watchResult.value}</div>}
+        </>
+      )}
 
       <ol className="steps">
         {steps.map(s => (

@@ -101,7 +101,8 @@ rpa snip --title "App*" --client x,y,w,h --out a.png # reference image for findI
 rpa studio [--workspace dir] [--port 5170]           # web UI: edit, run, record, pick, inspect
 rpa agent --server URL --token T [--base dir]        # run as a robot for an orchestrator
 rpa vbinfo app.exe [--summary] [--json]              # VB6 program: forms, controls, components, which driver each needs
-rpa validate flow.json                               # parse only
+rpa validate flow.json [--outline]                   # parse only; --outline lists step paths
+rpa run flow.json --debug | --break 2.then.0         # debug in the terminal (breakpoints, stepping, variables)
 rpa run flow.json [--var name=value ...]             # execute; exit code 0 = passed
                   [--artifacts dir | --no-artifacts] # result.json + a screenshot of each failed step (default: runs/<flow>-<time>)
 ```

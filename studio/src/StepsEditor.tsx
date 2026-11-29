@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 type Json = null | boolean | number | string | Json[] | { [k: string]: Json };
 type Step = { type: string; [k: string]: Json };
@@ -46,10 +46,22 @@ const BRANCHES: Record<string, string[]> = { if: ['then', 'else'], loop: ['body'
 interface Props {
   text: string;
   onChange(text: string): void;
+  /** Step paths with a breakpoint ("2", "2.then.0"): the same paths the runner reports. */
+  breakpoints?: Set<string>;
+  onToggleBreakpoint?(path: string): void;
+  /** Path of the step the debugger is paused before. */
+  current?: string;
+}
+
+/** Debugger state shared by every step card. */
+interface Debug {
+  breakpoints?: Set<string>;
+  onToggleBreakpoint?(path: string): void;
+  current?: string;
 }
 
 /** Visual editor over the flow's JSON text: changes are written back as formatted JSON. */
-export function StepsEditor({ text, onChange }: Props) {
+export function StepsEditor({ text, onChange, breakpoints, onToggleBreakpoint, current }: Props) {
   const parsed = useMemo(() => {
     try {
       const doc = JSON.parse(text);
@@ -107,7 +119,8 @@ export function StepsEditor({ text, onChange }: Props) {
 
   return (
     <div className="steps-editor">
-      <StepList steps={doc.steps} path={[]} selected={selected} onSelect={setSelected} ops={ops} />
+      <StepList steps={doc.steps} path={[]} selected={selected} onSelect={setSelected} ops={ops}
+        debug={{ breakpoints, onToggleBreakpoint, current }} />
     </div>
   );
 }
@@ -120,18 +133,26 @@ type Ops = {
   update(listPath: Path, index: number, step: Step): void;
 };
 
-function StepList({ steps, path, selected, onSelect, ops }: {
-  steps: Step[]; path: Path; selected?: string; onSelect(id?: string): void; ops: Ops;
+function StepList({ steps, path, selected, onSelect, ops, debug }: {
+  steps: Step[]; path: Path; selected?: string; onSelect(id?: string): void; ops: Ops; debug: Debug;
 }) {
   const [adding, setAdding] = useState('');
+  const currentRef = useRef<HTMLLIElement>(null);
+  useEffect(() => { currentRef.current?.scrollIntoView({ block: 'nearest' }); }, [debug.current]);
   return (
     <ol className="step-list">
       {steps.map((s, i) => {
         const id = [...path, i].join('.');
         const branches = BRANCHES[s.type] ?? [];
         return (
-          <li key={id} className={`step-card ${selected === id ? 'active' : ''}`}>
+          <li key={id} ref={debug.current === id ? currentRef : undefined}
+              className={`step-card ${selected === id ? 'active' : ''} ${debug.current === id ? 'paused' : ''}`}>
             <div className="step-head" onClick={() => onSelect(selected === id ? undefined : id)}>
+              {debug.onToggleBreakpoint && (
+                <button className={`bp ${debug.breakpoints?.has(id) ? 'on' : ''}`} title="Breakpoint: pause before this step when debugging"
+                  onClick={e => { e.stopPropagation(); debug.onToggleBreakpoint!(id); }}>●</button>
+              )}
+              {debug.current === id && <span className="here" title="Paused here">▶</span>}
               <span className="step-no">{i + 1}</span>
               <span className="step-type">{s.type}</span>
               <span className="step-summary">{typeof s.label === 'string' && s.label ? s.label : summary(s)}</span>
@@ -147,7 +168,7 @@ function StepList({ steps, path, selected, onSelect, ops }: {
             {branches.map(b => (
               <div key={b} className="branch">
                 <div className="branch-name">{b}</div>
-                <StepList steps={(s[b] as Step[] | undefined) ?? []} path={[...path, i, b]} selected={selected} onSelect={onSelect} ops={ops} />
+                <StepList steps={(s[b] as Step[] | undefined) ?? []} path={[...path, i, b]} selected={selected} onSelect={onSelect} ops={ops} debug={debug} />
               </div>
             ))}
           </li>

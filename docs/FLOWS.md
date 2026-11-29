@@ -152,6 +152,34 @@ Recorder limitations:
 with a verified path for every driver that can see the element. To see everything a driver sees in
 a window, run `rpa inspect --title "Customer*" --driver msaa`.
 
+## Debugging
+
+**In Studio.** Click the dot (●) at the left of a step to set a breakpoint (kept per flow in this browser),
+then click **Debug** or press F5. The run pauses before each step with a breakpoint, highlights it, and
+shows the variables. While paused:
+
+| Key | Button | What it does |
+|---|---|---|
+| F5 | Continue | Run to the next breakpoint. When nothing runs, F5 starts debugging. |
+| F10 | Step over | Run this step, including any steps inside it, and pause at the next one. |
+| F11 | Step into | Pause at the very next step, also inside an `if`, `loop`, `try` or `retry`. |
+| Shift+F11 | Step out | Run to the end of the current step list. |
+| Shift+F5 | Stop | Cancel the run. |
+
+When nothing runs, F10 or F11 starts debugging paused at the first step. Click a variable's value to
+change it before the run continues. Type a name (`row.Name`) or a text with `${...}` in the watch box to
+evaluate it. Breakpoints set or cleared during a run apply at once. Breakpoints in a loop pause on every
+iteration.
+
+**In the terminal.** `rpa run flow.json --debug` pauses before the first step. `--break <path>` (repeatable)
+sets breakpoints without pausing at the start. Paths are a step's place in the JSON: `0` is the first step,
+`2.then.1` the second step in the `then` list of the third step, `3.body.0`, `4.catch.0`.
+`rpa validate flow.json --outline` lists every step with its path. When paused, type `h` for the commands:
+`c` continue, `n` (or Enter) step over, `s` step into, `o` step out, `v` variables, `p <expr>` print,
+`set name=value`, `b <path>` toggle a breakpoint, `l` outline, `q` stop.
+
+Step results (`result.json`, Studio's run log) include each step's `path` too.
+
 ## Choosing drivers
 
 | Driver | Use for | Notes |

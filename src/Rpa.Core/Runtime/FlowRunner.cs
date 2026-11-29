@@ -11,7 +11,8 @@ namespace Rpa.Core.Runtime;
 /// the screen is captured when a step fails.
 /// </summary>
 public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<string>? log = null, string? artifactsDirectory = null,
-    Action<StepRecord>? onStep = null, IEnumerable<IStepHandler>? handlers = null, string? baseDirectory = null)
+    Action<StepRecord>? onStep = null, IEnumerable<IStepHandler>? handlers = null, string? baseDirectory = null,
+    IFlowDebugger? debugger = null)
 {
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(10);
 
@@ -34,7 +35,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
         var sw = Stopwatch.StartNew();
         try
         {
-            await RunStepsAsync(flow.Steps, vars, depth: 0, prefix: "", ct);
+            await RunStepsAsync(flow.Steps, vars, depth: 0, prefix: "", pathPrefix: "", ct);
             return new FlowResult(true, null, vars.All, sw.Elapsed, _records);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -43,19 +44,23 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
         }
     }
 
-    private async Task RunStepsAsync(List<FlowStep> steps, Variables vars, int depth, string prefix, CancellationToken ct)
+    /// <param name="prefix">Run-result id prefix ("3." for children of step 3; ids count from 1).</param>
+    /// <param name="pathPrefix">JSON path prefix ("2.then." for the then-list of the third top-level step; indexes from 0).</param>
+    private async Task RunStepsAsync(List<FlowStep> steps, Variables vars, int depth, string prefix, string pathPrefix, CancellationToken ct)
     {
         for (var i = 0; i < steps.Count; i++)
         {
             var step = steps[i];
             var id = prefix + (i + 1);
+            var path = pathPrefix + i;
             var type = StepType(step);
+            if (debugger is not null) await debugger.BeforeStepAsync(new StepPosition(id, path, type, step.Label, depth), vars, ct);
             var name = $"{new string(' ', depth * 2)}[{id}] {type}{(step.Label is null ? "" : $" \"{step.Label}\"")}";
             var sw = Stopwatch.StartNew();
             try
             {
-                await RunStepAsync(step, vars, depth, id + ".", ct);
-                Record(new StepRecord(id, type, step.Label, StepStatus.Ok, sw.Elapsed, null, null));
+                await RunStepAsync(step, vars, depth, id + ".", path, ct);
+                Record(new StepRecord(id, type, step.Label, StepStatus.Ok, sw.Elapsed, null, null, path));
                 _log($"{name} ok ({sw.ElapsedMilliseconds} ms)");
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -63,7 +68,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 // Capture only where the failure happened, not again in each enclosing if/loop.
                 var screenshot = ex is StepFailedException ? null : Capture(id);
                 var status = step.ContinueOnError ? StepStatus.FailedContinued : StepStatus.Failed;
-                Record(new StepRecord(id, type, step.Label, status, sw.Elapsed, ex.Message, screenshot));
+                Record(new StepRecord(id, type, step.Label, status, sw.Elapsed, ex.Message, screenshot, path));
                 if (!step.ContinueOnError) throw new StepFailedException(name, ex) { StepId = id, StepType = type };
                 _log($"{name} FAILED, continuing: {ex.Message}");
             }
@@ -93,7 +98,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
         }
     }
 
-    private async Task RunStepAsync(FlowStep step, Variables vars, int depth, string childPrefix, CancellationToken ct)
+    private async Task RunStepAsync(FlowStep step, Variables vars, int depth, string childPrefix, string path, CancellationToken ct)
     {
         var timeout = step.Timeout ?? DefaultTimeout;
         switch (step)
@@ -153,7 +158,8 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
             }
 
             case IfStep s:
-                await RunStepsAsync(Condition.Evaluate(s.Condition, vars) ? s.Then : s.Else, vars, depth + 1, childPrefix, ct);
+                var then = Condition.Evaluate(s.Condition, vars);
+                await RunStepsAsync(then ? s.Then : s.Else, vars, depth + 1, childPrefix, path + (then ? ".then." : ".else."), ct);
                 break;
 
             case LoopStep s:
@@ -167,7 +173,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 foreach (var item in items)
                 {
                     vars[s.As] = item;
-                    await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, ct);
+                    await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, path + ".body.", ct);
                 }
                 break;
             }
@@ -197,19 +203,19 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
             {
                 try
                 {
-                    await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, ct);
+                    await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, path + ".try.", ct);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException && s.Catch is not null)
                 {
                     MarkHandled(childPrefix);
                     vars[s.ErrorInto] = ErrorInfo(ex);
                     _log($"{new string(' ', depth * 2)}  caught: {RootMessage(ex)}");
-                    await RunStepsAsync(s.Catch, vars, depth + 1, childPrefix, ct);
+                    await RunStepsAsync(s.Catch, vars, depth + 1, childPrefix, path + ".catch.", ct);
                 }
                 finally
                 {
                     // Runs after success, after catch, and when the error is passed on (no catch, or catch failed).
-                    if (s.Finally.Count > 0 && !ct.IsCancellationRequested) await RunStepsAsync(s.Finally, vars, depth + 1, childPrefix, ct);
+                    if (s.Finally.Count > 0 && !ct.IsCancellationRequested) await RunStepsAsync(s.Finally, vars, depth + 1, childPrefix, path + ".finally.", ct);
                 }
                 break;
             }
@@ -222,7 +228,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                     vars["attempt"] = (double)attempt;
                     try
                     {
-                        await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, ct);
+                        await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, path + ".body.", ct);
                         break;
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException && attempt < s.Times)
@@ -352,8 +358,10 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
 public sealed record FlowResult(bool Success, string? Error, IReadOnlyDictionary<string, object?> Variables, TimeSpan Elapsed,
     IReadOnlyList<StepRecord> Steps);
 
-/// <summary>One executed step. <see cref="Id"/> is its position, e.g. "3.2" = second step inside the third.</summary>
-public sealed record StepRecord(string Id, string Type, string? Label, StepStatus Status, TimeSpan Elapsed, string? Error, string? Screenshot);
+/// <summary>One executed step. <see cref="Id"/> is its position, e.g. "3.2" = second step inside the third.
+/// <see cref="Path"/> locates it in the flow's JSON: "2.then.1" (indexes from 0, with branch names).</summary>
+public sealed record StepRecord(string Id, string Type, string? Label, StepStatus Status, TimeSpan Elapsed, string? Error, string? Screenshot,
+    string? Path = null);
 
 /// <summary>FailedContinued: continueOnError. FailedHandled: the failure was handled by an enclosing try or retry.</summary>
 public enum StepStatus { Ok, Failed, FailedContinued, FailedHandled }
