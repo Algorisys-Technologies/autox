@@ -22,6 +22,7 @@ jobs:
     # Hosted Windows runners have an interactive desktop, so UI automation works there.
     needs: build
     runs-on: windows-2025
+    timeout-minutes: 20
     steps:
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: '10.0.x' }

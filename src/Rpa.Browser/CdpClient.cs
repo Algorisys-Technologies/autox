@@ -19,7 +19,9 @@ public sealed class CdpClient : IAsyncDisposable
     {
         var c = new CdpClient();
         c._ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
-        await c._ws.ConnectAsync(webSocketUrl, ct);
+        using var connectTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        connectTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+        await c._ws.ConnectAsync(webSocketUrl, connectTimeout.Token);
         c._receiveLoop = Task.Run(c.ReceiveLoop);
         return c;
     }
@@ -69,12 +71,25 @@ public sealed class CdpClient : IAsyncDisposable
         }
     }
 
+    /// <summary>Closes the connection. Every wait is bounded: a browser that does not answer must not hang the robot.</summary>
     public async ValueTask DisposeAsync()
     {
+        try
+        {
+            if (_ws.State == WebSocketState.Open)
+            {
+                using var closeTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                await _ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "", closeTimeout.Token);
+            }
+        }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException) { }
         _cts.Cancel();
-        try { if (_ws.State == WebSocketState.Open) await _ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "", CancellationToken.None); }
-        catch (WebSocketException) { }
-        if (_receiveLoop is not null) await _receiveLoop.ConfigureAwait(false);
+        if (_receiveLoop is not null)
+        {
+            try { await _receiveLoop.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+            catch (Exception) { /* the loop ends by cancellation or a closed socket; nothing to report */ }
+        }
+        _ws.Abort();
         _ws.Dispose();
         _cts.Dispose();
     }

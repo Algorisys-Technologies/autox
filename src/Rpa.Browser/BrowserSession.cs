@@ -26,7 +26,12 @@ public sealed class BrowserSession : IAsyncDisposable
         var portFile = Path.Combine(profileDir, "DevToolsActivePort");
         File.Delete(portFile);
 
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false };
+        // Redirect the browser's output to pipes we drain. Otherwise it inherits the robot's stdout and stderr, and
+        // browser processes that outlive the robot keep a caller's pipe open (a script reading our output hangs).
+        var psi = new ProcessStartInfo(exe)
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
+        };
         foreach (var a in new[]
         {
             "--remote-debugging-port=0", $"--user-data-dir={profileDir}", "--no-first-run", "--no-default-browser-check",
@@ -36,6 +41,11 @@ public sealed class BrowserSession : IAsyncDisposable
         if (OperatingSystem.IsLinux() && Environment.GetEnvironmentVariable("RPA_BROWSER_NO_SANDBOX") == "1") psi.ArgumentList.Add("--no-sandbox");
         psi.ArgumentList.Add("about:blank");
         var process = Process.Start(psi) ?? throw new InvalidOperationException($"Could not start {exe}.");
+        process.OutputDataReceived += (_, _) => { };
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        process.StandardInput.Close();
 
         // Port 0: the browser picks a free port and writes it to DevToolsActivePort.
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
@@ -170,10 +180,23 @@ public sealed class BrowserSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // Ask the browser to quit: this ends all of its processes, also ones that are not children of the one we
+        // started (on Windows, msedge.exe can hand over to others). Killing the process tree is the fallback.
+        try
+        {
+            using var quit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await _cdp.SendAsync("Browser.close", null, quit.Token);
+        }
+        catch (Exception) { /* already gone, or not answering: fall through to the kill */ }
         await _cdp.DisposeAsync();
         if (_process is { HasExited: false })
         {
-            try { _process.Kill(entireProcessTree: true); await _process.WaitForExitAsync(); } catch (InvalidOperationException) { }
+            try
+            {
+                _process.Kill(entireProcessTree: true);
+                await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or TimeoutException) { }
         }
         _process?.Dispose();
     }
