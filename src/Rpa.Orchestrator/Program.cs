@@ -64,8 +64,20 @@ namespace Rpa.Orchestrator
                 await next();
             });
 
-            app.UseDefaultFiles();
-            app.UseStaticFiles();
+            // The console ships in wwwroot next to the binary. Serve it from there rather than from the content root
+            // (the current folder), so the server works wherever it is started from.
+            var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
+            if (Directory.Exists(webRoot) && !Directory.Exists(Path.Combine(app.Environment.ContentRootPath, "wwwroot")))
+            {
+                var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(webRoot);
+                app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+                app.UseStaticFiles(new StaticFileOptions { FileProvider = files });
+            }
+            else
+            {
+                app.UseDefaultFiles();
+                app.UseStaticFiles();
+            }
             MapAdmin(app.MapGroup("/api"));
             MapAgent(app.MapGroup("/api/agent"));
             return app;

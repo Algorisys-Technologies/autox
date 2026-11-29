@@ -56,6 +56,20 @@ scripts/                 bootstrap-ubuntu.sh, build.sh
 vm/                      create-vm.sh, deploy.sh, run.sh; guest/ holds the PowerShell scripts that run inside Windows
 ```
 
+## Download
+
+Release packages are on the [Releases](https://github.com/Algorisys-Technologies/autox/releases) page. All are
+self-contained (no .NET install needed):
+
+- `autox-robot-<version>-win-x64.zip`: the robot for Windows 10 1809+ / 11 (x64): `rpa.exe` with the recorder,
+  Studio, debugger and agent, plus the GDI hook DLLs. Unzip and run `rpa\rpa.exe studio`.
+- `autox-orchestrator-<version>-<platform>`: the central server for Linux, macOS or Windows (x64 and arm64).
+- `autox-vbinfo-<version>-<platform>`: the VB6 program analyser, one file.
+
+To publish a release, push a tag: `git tag v0.1.0 && git push origin v0.1.0` (`.github/workflows/release.yml`).
+A tag with a hyphen (`v0.2.0-rc.1`) makes a prerelease. Running the workflow by hand with "publish" off builds
+the packages without releasing them.
+
 ## Quick start
 
 The Windows side is not verified yet. See [Windows verification status](docs/PLAN.md#windows-verification-status-2026-11-28)
