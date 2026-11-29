@@ -202,6 +202,98 @@ public class FlowRunnerTests
         Assert.Empty(_desktop.Input);
     }
 
+    private Task<FlowResult> Run(string stepsJson) =>
+        _runner.RunAsync(Flow.FromJson($$"""{ "name": "t", "steps": {{stepsJson}} }"""), ct: TestContext.Current.CancellationToken);
+
+    [Fact]
+    public async Task Try_catches_runs_finally_and_marks_the_failure_handled()
+    {
+        var r = await Run("""
+        [ { "type": "try",
+            "try": [ { "type": "set", "name": "a", "value": "1" },
+                     { "type": "fail", "label": "boom", "message": "no stock for ${a}" },
+                     { "type": "set", "name": "never", "value": "x" } ],
+            "catch": [ { "type": "set", "name": "caught", "value": "${error.message}|${error.step}|${error.type}" } ],
+            "finally": [ { "type": "set", "name": "cleaned", "value": "yes" } ] },
+          { "type": "set", "name": "after", "value": "ok" } ]
+        """);
+        Assert.True(r.Success, r.Error);
+        Assert.Equal("no stock for 1|1.2|fail", r.Variables["caught"]);
+        Assert.Equal("yes", r.Variables["cleaned"]);
+        Assert.Equal("ok", r.Variables["after"]);
+        Assert.False(r.Variables.ContainsKey("never"));
+        Assert.Equal(StepStatus.FailedHandled, r.Steps.Single(x => x.Label == "boom").Status);
+        Assert.DoesNotContain(r.Steps, x => x.Status == StepStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Try_without_catch_runs_finally_and_passes_the_error_on()
+    {
+        var r = await Run("""
+        [ { "type": "try", "try": [ { "type": "fail", "message": "bad row" } ],
+            "finally": [ { "type": "set", "name": "cleaned", "value": "yes" } ] },
+          { "type": "set", "name": "after", "value": "x" } ]
+        """);
+        Assert.False(r.Success);
+        Assert.Contains("bad row", r.Error);
+        Assert.Equal("yes", r.Variables["cleaned"]);
+        Assert.False(r.Variables.ContainsKey("after"));
+    }
+
+    [Fact]
+    public async Task Failing_catch_still_runs_finally()
+    {
+        var r = await Run("""
+        [ { "type": "try", "try": [ { "type": "fail", "message": "first" } ],
+            "catch": [ { "type": "fail", "message": "rethrown: ${error.message}" } ],
+            "finally": [ { "type": "set", "name": "cleaned", "value": "yes" } ] } ]
+        """);
+        Assert.False(r.Success);
+        Assert.Contains("rethrown: first", r.Error);
+        Assert.Equal("yes", r.Variables["cleaned"]);
+    }
+
+    [Fact]
+    public async Task Retry_reruns_until_success()
+    {
+        var r = await Run("""
+        [ { "type": "retry", "times": 3, "delay": "00:00:00.010", "body": [
+              { "type": "set", "name": "seen", "value": "${attempt}" },
+              { "type": "assert", "label": "third time lucky", "condition": "${attempt} >= 3" } ] } ]
+        """);
+        Assert.True(r.Success, r.Error);
+        Assert.Equal("3", r.Variables["seen"]);
+        Assert.Equal(2, r.Steps.Count(x => x.Label == "third time lucky" && x.Status == StepStatus.FailedHandled));
+        Assert.Contains(_log, l => l.Contains("attempt 2/3 failed"));
+    }
+
+    [Fact]
+    public async Task Retry_passes_on_the_last_failure()
+    {
+        var r = await Run("""
+        [ { "type": "retry", "times": 2, "delay": "00:00:00.010", "body": [ { "type": "fail", "message": "down ${attempt}" } ] } ]
+        """);
+        Assert.False(r.Success);
+        Assert.Contains("down 2", r.Error);
+        Assert.Single(r.Steps, x => x.Status == StepStatus.FailedHandled);
+        Assert.Contains(r.Steps, x => x.Type == "fail" && x.Status == StepStatus.Failed);
+    }
+
+    [Fact]
+    public async Task Retry_around_a_missing_element_then_catch()
+    {
+        _desktop.OnLaunch!("x");
+        var r = await Run("""
+        [ { "type": "try",
+            "try": [ { "type": "retry", "times": 2, "delay": "00:00:00.010", "body": [
+                { "type": "click", "timeout": "00:00:00.100",
+                  "target": { "window": { "title": "RPA*" }, "paths": [{ "driver": "mem", "steps": [{ "match": { "name": "Missing" } }] }] } } ] } ],
+            "catch": [ { "type": "set", "name": "why", "value": "${error.type}: ${error.message}" } ] } ]
+        """);
+        Assert.True(r.Success, r.Error);
+        Assert.StartsWith("click: Element not found", (string)r.Variables["why"]!);
+    }
+
     [Fact]
     public async Task Inputs_override_variables()
     {

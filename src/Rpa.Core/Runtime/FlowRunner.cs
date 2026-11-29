@@ -64,7 +64,7 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 var screenshot = ex is StepFailedException ? null : Capture(id);
                 var status = step.ContinueOnError ? StepStatus.FailedContinued : StepStatus.Failed;
                 Record(new StepRecord(id, type, step.Label, status, sw.Elapsed, ex.Message, screenshot));
-                if (!step.ContinueOnError) throw new StepFailedException(name, ex);
+                if (!step.ContinueOnError) throw new StepFailedException(name, ex) { StepId = id, StepType = type };
                 _log($"{name} FAILED, continuing: {ex.Message}");
             }
         }
@@ -193,6 +193,51 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 break;
             }
 
+            case TryStep s:
+            {
+                try
+                {
+                    await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException && s.Catch is not null)
+                {
+                    MarkHandled(childPrefix);
+                    vars[s.ErrorInto] = ErrorInfo(ex);
+                    _log($"{new string(' ', depth * 2)}  caught: {RootMessage(ex)}");
+                    await RunStepsAsync(s.Catch, vars, depth + 1, childPrefix, ct);
+                }
+                finally
+                {
+                    // Runs after success, after catch, and when the error is passed on (no catch, or catch failed).
+                    if (s.Finally.Count > 0 && !ct.IsCancellationRequested) await RunStepsAsync(s.Finally, vars, depth + 1, childPrefix, ct);
+                }
+                break;
+            }
+
+            case RetryStep s:
+            {
+                if (s.Times < 1) throw new InvalidOperationException("retry needs times >= 1.");
+                for (var attempt = 1; ; attempt++)
+                {
+                    vars["attempt"] = (double)attempt;
+                    try
+                    {
+                        await RunStepsAsync(s.Body, vars, depth + 1, childPrefix, ct);
+                        break;
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException && attempt < s.Times)
+                    {
+                        MarkHandled(childPrefix);
+                        _log($"{new string(' ', depth * 2)}  attempt {attempt}/{s.Times} failed: {RootMessage(ex)}; retrying in {s.Delay.TotalSeconds:0.#} s");
+                        await Task.Delay(s.Delay, ct);
+                    }
+                }
+                break;
+            }
+
+            case FailStep s:
+                throw new FlowFailedException(vars.Interpolate(s.Message));
+
             case CloseStep s:
                 foreach (var w in engine.MatchWindows(Interpolate(new Selector { Window = s.Window }, vars).Window).ToList())
                     desktop.Close(w.Handle);
@@ -207,6 +252,35 @@ public sealed class FlowRunner(SelectorEngine engine, IDesktop desktop, Action<s
                 }, ct);
                 break;
         }
+    }
+
+    /// <summary>Failures inside a try or retry that were handled: Failed becomes FailedHandled.</summary>
+    private void MarkHandled(string childPrefix)
+    {
+        for (var i = 0; i < _records.Count; i++)
+            if (_records[i] is { Status: StepStatus.Failed } r && r.Id.StartsWith(childPrefix, StringComparison.Ordinal))
+                _records[i] = r with { Status = StepStatus.FailedHandled };
+    }
+
+    /// <summary>The error object for a catch list: message (the root cause), step (id of the failing step) and type.</summary>
+    private static Dictionary<string, object?> ErrorInfo(Exception ex)
+    {
+        StepFailedException? deepest = null;
+        for (var e = ex; e is not null; e = e.InnerException)
+            if (e is StepFailedException sf) deepest = sf;
+        return new(StringComparer.OrdinalIgnoreCase)
+        {
+            ["message"] = RootMessage(ex),
+            ["step"] = deepest?.StepId,
+            ["type"] = deepest?.StepType,
+        };
+    }
+
+    private static string RootMessage(Exception ex)
+    {
+        var e = ex;
+        while (e is StepFailedException && e.InnerException is not null) e = e.InnerException;
+        return e.Message;
     }
 
     /// <summary>Waits for a window matching <paramref name="window"/>, then brings it to the foreground.</summary>
@@ -281,8 +355,16 @@ public sealed record FlowResult(bool Success, string? Error, IReadOnlyDictionary
 /// <summary>One executed step. <see cref="Id"/> is its position, e.g. "3.2" = second step inside the third.</summary>
 public sealed record StepRecord(string Id, string Type, string? Label, StepStatus Status, TimeSpan Elapsed, string? Error, string? Screenshot);
 
-public enum StepStatus { Ok, Failed, FailedContinued }
+/// <summary>FailedContinued: continueOnError. FailedHandled: the failure was handled by an enclosing try or retry.</summary>
+public enum StepStatus { Ok, Failed, FailedContinued, FailedHandled }
 
-public sealed class StepFailedException(string step, Exception inner) : Exception($"{step.Trim()} failed: {inner.Message}", inner);
+public sealed class StepFailedException(string step, Exception inner) : Exception($"{step.Trim()} failed: {inner.Message}", inner)
+{
+    public string? StepId { get; init; }
+    public string? StepType { get; init; }
+}
+
+/// <summary>Raised by the fail step.</summary>
+public sealed class FlowFailedException(string message) : Exception(message);
 
 public sealed class AssertionFailedException(string message) : Exception(message);

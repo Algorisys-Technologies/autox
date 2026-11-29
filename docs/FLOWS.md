@@ -50,6 +50,27 @@ that is still loading.
 | `close` | `window` | Sends WM_CLOSE to every matching window. |
 | `press` | `keys`, `window` | Presses keys in the foreground window: `"Enter"`, `"Ctrl+S"`, `"Tab Tab Enter"`. With `window`, activates it first. Modifiers: `Ctrl`, `Shift`, `Alt`, `Win`. |
 
+**Error handling:**
+
+| Step | Fields | What it does |
+|---|---|---|
+| `try` | `try`, `catch`, `finally`, `errorInto` (default `error`) | Runs the `try` steps. If one fails, runs `catch` with `${error.message}`, `${error.step}` (step id) and `${error.type}`. `finally` runs in every case. Without a `catch` list the error is passed on after `finally`; an empty `catch` list swallows it. |
+| `retry` | `times` (default 3), `delay` (default 1 s), `body` | Runs `body` again when a step in it fails, up to `times` attempts in total. `${attempt}` is the attempt number. The last failure is passed on. |
+| `fail` | `message` | Stops with an error: rethrow from a catch list, or stop when a business rule is broken. |
+
+```json
+{ "type": "try",
+  "try": [
+    { "type": "retry", "times": 3, "delay": "00:00:05", "body": [
+      { "type": "click", "target": { "...": "the Save button" } },
+      { "type": "wait", "for": { "...": "the 'Saved' message" } } ] } ],
+  "catch": [
+    { "type": "appendRow", "file": "errors.csv", "values": { "Customer": "${row.Name}", "Error": "${error.message}" } } ] }
+```
+
+In run results, a failure that a `try` or `retry` handled has the status `failedHandled`, not `failed`.
+`continueOnError: true` on a single step still works: the step's failure is logged and the flow goes on.
+
 **Data steps** (no Office needed):
 
 | Step | Fields | What it does |

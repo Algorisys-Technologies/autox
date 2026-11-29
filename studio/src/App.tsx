@@ -206,7 +206,8 @@ function RunPanel({ file, dirty, save }: { file?: string; dirty: boolean; save()
 
       <ol className="steps">
         {steps.map(s => (
-          <li key={s.id} className={s.status === 'ok' ? 'good' : 'bad'}>
+          <li key={s.id} className={s.status === 'ok' ? 'good' : s.status === 'failedHandled' ? 'handled' : 'bad'}
+              title={s.status === 'failedHandled' ? 'Failed, handled by try or retry' : undefined}>
             <span className="mono">{s.id}</span> {s.type}{s.label ? ` — ${s.label}` : ''}
             {s.error && <div className="small">{s.error}</div>}
             {s.screenshot && <button className="link" onClick={() => showShot(s.screenshot!)}>screenshot</button>}

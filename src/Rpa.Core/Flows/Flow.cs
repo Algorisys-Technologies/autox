@@ -51,6 +51,9 @@ public sealed record Flow
 [JsonDerivedType(typeof(AssertStep), "assert")]
 [JsonDerivedType(typeof(CloseStep), "close")]
 [JsonDerivedType(typeof(PressStep), "press")]
+[JsonDerivedType(typeof(TryStep), "try")]
+[JsonDerivedType(typeof(RetryStep), "retry")]
+[JsonDerivedType(typeof(FailStep), "fail")]
 [JsonDerivedType(typeof(ReadTableStep), "readTable")]
 [JsonDerivedType(typeof(WriteTableStep), "writeTable")]
 [JsonDerivedType(typeof(AppendRowStep), "appendRow")]
@@ -141,6 +144,39 @@ public sealed record LoopStep : FlowStep
     public required string Over { get; init; }
     public string As { get; init; } = "item";
     public List<FlowStep> Body { get; init; } = [];
+}
+
+/// <summary>
+/// Runs <see cref="Body"/>. If a step in it fails, runs <see cref="Catch"/> with the error in a variable
+/// (default <c>error</c>: <c>${error.message}</c>, <c>${error.step}</c>, <c>${error.type}</c>).
+/// <see cref="Finally"/> runs in every case. Without a catch list the error is passed on after finally.
+/// </summary>
+public sealed record TryStep : FlowStep
+{
+    [JsonPropertyName("try")]
+    public List<FlowStep> Body { get; init; } = [];
+    public List<FlowStep>? Catch { get; init; }
+    public List<FlowStep> Finally { get; init; } = [];
+    /// <summary>Variable that receives the error object in the catch list.</summary>
+    public string ErrorInto { get; init; } = "error";
+}
+
+/// <summary>
+/// Runs <see cref="Body"/> again when one of its steps fails, up to <see cref="Times"/> attempts in total,
+/// waiting <see cref="Delay"/> between attempts. <c>${attempt}</c> is the attempt number (1, 2, ...).
+/// The last failure is passed on.
+/// </summary>
+public sealed record RetryStep : FlowStep
+{
+    public int Times { get; init; } = 3;
+    public TimeSpan Delay { get; init; } = TimeSpan.FromSeconds(1);
+    public List<FlowStep> Body { get; init; } = [];
+}
+
+/// <summary>Stops with an error, e.g. in a catch list after logging, or when a business rule is broken.</summary>
+public sealed record FailStep : FlowStep
+{
+    public required string Message { get; init; }
 }
 
 public sealed record SetStep : FlowStep

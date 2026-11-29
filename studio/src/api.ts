@@ -37,7 +37,7 @@ async function call<T>(path: string, init: RequestInit = {}, raw = false): Promi
 export interface Info { version: string; workspace: string; drivers: string[] }
 export interface FlowSummary { file: string; name?: string; steps: number; error?: string }
 export interface Validation { name?: string; steps: number; error?: string }
-export type StepStatus = 'ok' | 'failed' | 'failedContinued';
+export type StepStatus = 'ok' | 'failed' | 'failedContinued' | 'failedHandled';
 export interface StepRecord { id: string; type: string; label?: string; status: StepStatus; elapsed: string; error?: string; screenshot?: string }
 export interface RunSummary {
   id: string; flow: string; file: string; started: string; done: boolean;

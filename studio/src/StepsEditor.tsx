@@ -19,6 +19,9 @@ const TEMPLATES: Record<string, Step> = {
   press: { type: 'press', keys: 'Enter', window: WIN },
   if: { type: 'if', condition: '${x} == 1', then: [], else: [] },
   loop: { type: 'loop', over: 'rows', as: 'row', body: [] },
+  try: { type: 'try', try: [], catch: [{ type: 'log', message: 'Failed at ${error.step}: ${error.message}' }], finally: [] },
+  retry: { type: 'retry', times: 3, delay: '00:00:02', body: [] },
+  fail: { type: 'fail', message: 'Stopping: ${reason}' },
   set: { type: 'set', name: 'x', value: '1' },
   log: { type: 'log', message: 'Hello ${x}' },
   assert: { type: 'assert', condition: '${x} == 1', message: 'x should be 1' },
@@ -38,7 +41,7 @@ const TEMPLATES: Record<string, Step> = {
 };
 
 /** Child step lists of container steps, in display order. */
-const BRANCHES: Record<string, string[]> = { if: ['then', 'else'], loop: ['body'] };
+const BRANCHES: Record<string, string[]> = { if: ['then', 'else'], loop: ['body'], try: ['try', 'catch', 'finally'], retry: ['body'] };
 
 interface Props {
   text: string;
@@ -67,7 +70,12 @@ export function StepsEditor({ text, onChange }: Props) {
 
   const listAt = (d: typeof doc, path: Path): Step[] => {
     let list: Json = d.steps;
-    for (let i = 0; i < path.length; i += 2) list = (list as Step[])[path[i] as number][path[i + 1] as string];
+    for (let i = 0; i < path.length; i += 2) {
+      const owner: Step = (list as Step[])[path[i] as number];
+      const key = path[i + 1] as string;
+      if (!Array.isArray(owner[key])) owner[key] = [];   // e.g. adding the first step to a missing catch list
+      list = owner[key];
+    }
     return list as Step[];
   };
 
@@ -172,6 +180,9 @@ function summary(s: Step): string {
     case 'getText': return `${sel(s.target)} → ${s.into}`;
     case 'wait': return s.for ? sel(s.for) : `sleep ${s.timeout ?? ''}`;
     case 'if': case 'assert': return String(s.condition ?? '');
+    case 'try': return s.catch ? 'catch errors' : 'errors pass on (no catch)';
+    case 'retry': return `up to ${s.times ?? 3} times, ${s.delay ?? '00:00:01'} apart`;
+    case 'fail': return String(s.message ?? '');
     case 'loop': return `${s.as ?? 'item'} in ${s.over}`;
     case 'set': return `${s.name} = ${s.value}`;
     case 'log': return String(s.message ?? '');
@@ -207,7 +218,8 @@ function StepForm({ step, onSave }: { step: Step; onSave(s: Step): void }) {
         else if (v.trim().startsWith('{') || v.trim().startsWith('[')) next[k] = JSON.parse(v);   // new structured field
         else if (v !== '' || original !== undefined) next[k] = v;
       }
-      for (const b of branches) next[b] = step[b] ?? [];
+      // Keep branches as they are. A missing catch differs from an empty one: missing passes the error on.
+      for (const b of branches) if (b in step) next[b] = step[b];
       setError(undefined);
       onSave(next);
     } catch (e) { setError(`Field is not valid JSON: ${(e as Error).message}`); }

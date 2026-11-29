@@ -650,6 +650,126 @@
           {
             "properties": {
               "type": {
+                "const": "try"
+              },
+              "try": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "catch": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "finally": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "errorInto": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "retry"
+              },
+              "times": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              },
+              "delay": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": "string",
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "body": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/properties/steps/items"
+                }
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "fail"
+              },
+              "message": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "message"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
                 "const": "readTable"
               },
               "file": {

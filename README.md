@@ -112,6 +112,7 @@ rpa run flow.json [--var name=value ...]             # execute; exit code 0 = pa
 flags subclassing and self-drawn text. Run it first on a new VB6 app to see which drivers it will need.
 
 Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `press`, `if`, `loop`, `set`, `log`, `assert`, `close`;
+error handling: `try`/`catch`/`finally`, `retry`, `fail`;
 data: `readTable`, `writeTable`, `appendRow`; image: `findImage`; browser: `browserOpen`, `browserGoto`, `browserClick`,
 `browserType`, `browserGetText`, `browserWait`, `browserEval`, `browserClose`.
 Text supports `${var}`; conditions support `== != > >= < <= contains startsWith matches && || !`.
