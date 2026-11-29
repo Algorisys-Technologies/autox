@@ -45,6 +45,7 @@ src/Rpa.Data             data steps: Excel (ClosedXML) and CSV
 src/Rpa.Browser          browser steps over the Chrome DevTools Protocol (Edge, Chrome)
 src/Rpa.Orchestrator     central server: flows, robots, jobs, schedules, vault, web console (SQLite)
 src/Rpa.Agent            robot side: rpa agent
+src/Rpa.Sap              SAP GUI steps over the SAP GUI Scripting API, and the .vbs recorder importer
 src/Rpa.Vb6              reads compiled VB5/VB6 programs: forms, controls, components, API declares (net10.0)
 src/Rpa.VbInfo           rpa-vbinfo: the same analysis as a cross-platform tool
 native/gdihook           C++ hook DLL, x86 + x64 (MinHook): ExtTextOut/TextOut/DrawText/BitBlt -> text map
@@ -100,6 +101,7 @@ rpa record [--launch app.exe] [--out f.flow.json]    # record clicks and typing;
 rpa snip --title "App*" --client x,y,w,h --out a.png # reference image for findImage
 rpa studio [--workspace dir] [--port 5170]           # web UI: edit, run, record, pick, inspect
 rpa agent --server URL --token T [--base dir]        # run as a robot for an orchestrator
+rpa sap-import recorded.vbs [--out f.flow.json]      # SAP GUI recorder script -> flow
 rpa vbinfo app.exe [--summary] [--json]              # VB6 program: forms, controls, components, which driver each needs
 rpa validate flow.json [--outline]                   # parse only; --outline lists step paths
 rpa run flow.json --debug | --break 2.then.0         # debug in the terminal (breakpoints, stepping, variables)
@@ -114,6 +116,8 @@ flags subclassing and self-drawn text. Run it first on a new VB6 app to see whic
 
 Flow steps: `launch`, `wait`, `click`, `typeText`, `getText`, `press`, `if`, `loop`, `set`, `log`, `assert`, `close`;
 error handling: `try`/`catch`/`finally`, `retry`, `fail`;
+SAP GUI: `sapConnect`, `sapTransaction`, `sapSet`, `sapPress`, `sapSendKey`, `sapGetText`, `sapWait`, `sapStatus`,
+`sapReadGrid`, `sapCall` (see [docs/SAP.md](docs/SAP.md));
 data: `readTable`, `writeTable`, `appendRow`; image: `findImage`; browser: `browserOpen`, `browserGoto`, `browserClick`,
 `browserType`, `browserGetText`, `browserWait`, `browserEval`, `browserClose`.
 Text supports `${var}`; conditions support `== != > >= < <= contains startsWith matches && || !`.

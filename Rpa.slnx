@@ -16,6 +16,7 @@
     <Project Path="src/Rpa.Drivers.Vision/Rpa.Drivers.Vision.csproj" />
     <Project Path="src/Rpa.Drivers.Win32/Rpa.Drivers.Win32.csproj" />
     <Project Path="src/Rpa.Orchestrator/Rpa.Orchestrator.csproj" />
+    <Project Path="src/Rpa.Sap/Rpa.Sap.csproj" />
     <Project Path="src/Rpa.Studio/Rpa.Studio.csproj" />
     <Project Path="src/Rpa.Vb6/Rpa.Vb6.csproj" />
     <Project Path="src/Rpa.VbInfo/Rpa.VbInfo.csproj" />

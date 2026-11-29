@@ -94,6 +94,16 @@ public sealed record Flow
 [JsonDerivedType(typeof(BrowserWaitStep), "browserWait")]
 [JsonDerivedType(typeof(BrowserEvalStep), "browserEval")]
 [JsonDerivedType(typeof(BrowserCloseStep), "browserClose")]
+[JsonDerivedType(typeof(SapConnectStep), "sapConnect")]
+[JsonDerivedType(typeof(SapTransactionStep), "sapTransaction")]
+[JsonDerivedType(typeof(SapSetStep), "sapSet")]
+[JsonDerivedType(typeof(SapPressStep), "sapPress")]
+[JsonDerivedType(typeof(SapSendKeyStep), "sapSendKey")]
+[JsonDerivedType(typeof(SapGetTextStep), "sapGetText")]
+[JsonDerivedType(typeof(SapWaitStep), "sapWait")]
+[JsonDerivedType(typeof(SapStatusStep), "sapStatus")]
+[JsonDerivedType(typeof(SapReadGridStep), "sapReadGrid")]
+[JsonDerivedType(typeof(SapCallStep), "sapCall")]
 public abstract record FlowStep
 {
     /// <summary>Optional label shown in Studio and logs.</summary>
@@ -349,3 +359,99 @@ public sealed record BrowserEvalStep : FlowStep
 }
 
 public sealed record BrowserCloseStep : FlowStep;
+
+// ---------------------------------------------------------------- SAP GUI (Rpa.Sap, SAP GUI Scripting API)
+// Elements are addressed by SAP GUI scripting ids, e.g. "wnd[0]/usr/txtRSYST-BNAME", "wnd[0]/tbar[1]/btn[8]".
+// SAP's script recorder (Customize Local Layout > Script Recording) shows them; rpa sap-import converts its .vbs.
+
+/// <summary>
+/// Attaches to an SAP GUI session, opening the connection first when <see cref="Connection"/> is not open yet.
+/// With <see cref="User"/>, logs on when the logon screen is shown. Later sap* steps use this session.
+/// </summary>
+public sealed record SapConnectStep : FlowStep
+{
+    /// <summary>SAP Logon entry (its description, e.g. "PRD - Production"). Without it: the first open connection.</summary>
+    public string? Connection { get; init; }
+    /// <summary>Session number within the connection (0 = the first window).</summary>
+    public int Session { get; init; }
+    public string? Client { get; init; }
+    public string? User { get; init; }
+    /// <summary>Use a vault secret: "${secrets.sapPassword}".</summary>
+    public string? Password { get; init; }
+    public string? Language { get; init; }
+}
+
+/// <summary>Starts a transaction, e.g. "VA01" (like typing /nVA01).</summary>
+public sealed record SapTransactionStep : FlowStep
+{
+    public required string Code { get; init; }
+}
+
+/// <summary>Sets a property of an element: text by default; key for combo boxes; selected (true/false) for check boxes.</summary>
+public sealed record SapSetStep : FlowStep
+{
+    public required string Id { get; init; }
+    public required string Value { get; init; }
+    public string Property { get; init; } = "text";
+}
+
+/// <summary>Presses a button, or selects a tab, radio button or menu item.</summary>
+public sealed record SapPressStep : FlowStep
+{
+    public required string Id { get; init; }
+}
+
+/// <summary>Sends a function key to a window: "Enter", "F8", "Shift+F3", "Ctrl+F1", "Back", "Save", or a VKey number.</summary>
+public sealed record SapSendKeyStep : FlowStep
+{
+    public string Keys { get; init; } = "Enter";
+    public string Window { get; init; } = "wnd[0]";
+}
+
+public sealed record SapGetTextStep : FlowStep
+{
+    public required string Id { get; init; }
+    public required string Into { get; init; }
+    public string Property { get; init; } = "text";
+}
+
+/// <summary>Waits until an element exists (a popup such as "wnd[1]") or, with <see cref="Gone"/>, until it is gone.</summary>
+public sealed record SapWaitStep : FlowStep
+{
+    public required string Id { get; init; }
+    public bool Gone { get; init; }
+    /// <summary>When false, a timeout does not fail the step; <see cref="Into"/> gets true or false.</summary>
+    public bool Required { get; init; } = true;
+    public string? Into { get; init; }
+}
+
+/// <summary>
+/// Reads the status bar into <see cref="Into"/>: <c>${status.text}</c> and <c>${status.type}</c>
+/// (S success, W warning, E error, A abort, I info, empty when there is no message).
+/// </summary>
+public sealed record SapStatusStep : FlowStep
+{
+    public string Into { get; init; } = "status";
+    /// <summary>Fail the step when the message type is E (error) or A (abort).</summary>
+    public bool FailOnError { get; init; }
+}
+
+/// <summary>Reads an ALV grid (GuiGridView) into a list of rows keyed by column name.</summary>
+public sealed record SapReadGridStep : FlowStep
+{
+    public required string Id { get; init; }
+    public required string Into { get; init; }
+    /// <summary>Column names to read (technical names, e.g. MATNR). Default: all columns in display order.</summary>
+    public List<string>? Columns { get; init; }
+    public int MaxRows { get; init; } = 10_000;
+}
+
+/// <summary>Calls any scripting method on an element, e.g. setCurrentCell, doubleClickCurrentCell, selectContextMenuItem.</summary>
+public sealed record SapCallStep : FlowStep
+{
+    public required string Id { get; init; }
+    public required string Method { get; init; }
+    /// <summary>Arguments: strings are interpolated; numbers and booleans pass as they are.</summary>
+    public List<JsonElement> Args { get; init; } = [];
+    public string? Into { get; init; }
+}

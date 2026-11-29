@@ -1243,6 +1243,396 @@
                 "type": "boolean"
               }
             }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapConnect"
+              },
+              "connection": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "session": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              },
+              "client": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "user": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "password": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "language": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapTransaction"
+              },
+              "code": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapSet"
+              },
+              "id": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              },
+              "property": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "value"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapPress"
+              },
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapSendKey"
+              },
+              "keys": {
+                "type": "string"
+              },
+              "window": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapGetText"
+              },
+              "id": {
+                "type": "string"
+              },
+              "into": {
+                "type": "string"
+              },
+              "property": {
+                "type": "string"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "into"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapWait"
+              },
+              "id": {
+                "type": "string"
+              },
+              "gone": {
+                "type": "boolean"
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "into": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapStatus"
+              },
+              "into": {
+                "type": "string"
+              },
+              "failOnError": {
+                "type": "boolean"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            }
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapReadGrid"
+              },
+              "id": {
+                "type": "string"
+              },
+              "into": {
+                "type": "string"
+              },
+              "columns": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "maxRows": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "pattern": "^-?(?:0|[1-9]\\d*)$"
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "into"
+            ]
+          },
+          {
+            "properties": {
+              "type": {
+                "const": "sapCall"
+              },
+              "id": {
+                "type": "string"
+              },
+              "method": {
+                "type": "string"
+              },
+              "args": {
+                "type": "array"
+              },
+              "into": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "timeout": {
+                "$comment": "Represents a System.TimeSpan value.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "pattern": "^-?(\\d\u002B\\.)?\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,7})?$"
+              },
+              "continueOnError": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "method"
+            ]
           }
         ]
       }

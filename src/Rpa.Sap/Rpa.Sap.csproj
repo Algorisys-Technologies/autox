@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- SAP GUI steps over the SAP GUI Scripting API (COM, Windows only at run time). The step logic and the
+       .vbs importer are platform-neutral and tested on Linux against a fake SAP GUI. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Rpa.Core\Rpa.Core.csproj" />
+  </ItemGroup>
+</Project>

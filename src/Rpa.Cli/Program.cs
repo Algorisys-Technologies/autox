@@ -17,7 +17,8 @@ var registry = new DriverRegistry()
     .Add(uia3).Add(uia2).Add(new MsaaDriver()).Add(new Rpa.Drivers.Java.JavaDriver()).Add(new Win32Driver()).Add(gdihook).Add(new Rpa.Drivers.Vision.VisionDriver());
 
 // Step types implemented outside Core.
-IStepHandler[] handlers = [new Rpa.Data.DataStepHandler(), new Rpa.Drivers.Vision.ImageStepHandler(), new Rpa.Browser.BrowserStepHandler()];
+IStepHandler[] handlers = [new Rpa.Data.DataStepHandler(), new Rpa.Drivers.Vision.ImageStepHandler(), new Rpa.Browser.BrowserStepHandler(),
+    new Rpa.Sap.SapStepHandler()];
 
 var root = new RootCommand("rpa - desktop automation robot");
 
@@ -296,6 +297,24 @@ vbinfo.SetAction(pr =>
     }
 });
 root.Subcommands.Add(vbinfo);
+
+// rpa sap-import recorded.vbs [--out flow.json] [--name name]
+var vbsArg = new Argument<FileInfo>("script") { Description = "Script from SAP GUI's script recorder (.vbs)." };
+var sapOutOpt = new Option<FileInfo?>("--out") { Description = "Write the flow here instead of printing it." };
+var sapNameOpt = new Option<string?>("--name") { Description = "Flow name. Default: the script's file name." };
+var sapImport = new Command("sap-import", "Convert an SAP GUI recorder script (.vbs) into a flow.") { vbsArg, sapOutOpt, sapNameOpt };
+sapImport.SetAction(pr =>
+{
+    var vbs = pr.GetValue(vbsArg)!;
+    var result = Rpa.Sap.SapScriptImporter.Convert(File.ReadAllText(vbs.FullName));
+    var flow = new Flow { Name = pr.GetValue(sapNameOpt) ?? Path.GetFileNameWithoutExtension(vbs.Name), Steps = result.Steps };
+    var json = System.Text.Json.Nodes.JsonNode.Parse(flow.ToJson())!.ToJsonString(new JsonSerializerOptions { WriteIndented = true }) + "\n";
+    if (pr.GetValue(sapOutOpt) is { } outFile) { File.WriteAllText(outFile.FullName, json); Console.Error.WriteLine($"{result.Steps.Count} steps -> {outFile.FullName}"); }
+    else Console.Write(json);
+    foreach (var line in result.Skipped) Console.Error.WriteLine($"skipped: {line}");
+    return 0;
+});
+root.Subcommands.Add(sapImport);
 
 // rpa run flow.json [--var name=value ...] [--artifacts dir | --no-artifacts] [--debug] [--break path ...]
 var runFlowArg = new Argument<FileInfo>("flow") { Description = "Flow JSON file." };

@@ -38,6 +38,16 @@ const TEMPLATES: Record<string, Step> = {
   browserWait: { type: 'browserWait', css: '#status', state: 'visible' },
   browserEval: { type: 'browserEval', script: 'document.title', into: 'title' },
   browserClose: { type: 'browserClose' },
+  sapConnect: { type: 'sapConnect', connection: 'PRD - Production', client: '100', user: '${sapUser}', password: '${secrets.sapPassword}', language: 'EN' },
+  sapTransaction: { type: 'sapTransaction', code: 'VA01' },
+  sapSet: { type: 'sapSet', id: 'wnd[0]/usr/ctxtVBAK-AUART', value: 'OR' },
+  sapPress: { type: 'sapPress', id: 'wnd[0]/tbar[1]/btn[8]' },
+  sapSendKey: { type: 'sapSendKey', keys: 'Enter' },
+  sapGetText: { type: 'sapGetText', id: 'wnd[0]/usr/txtNETWR', into: 'net' },
+  sapWait: { type: 'sapWait', id: 'wnd[1]', timeout: '00:00:05', required: false, into: 'popup' },
+  sapStatus: { type: 'sapStatus', into: 'status', failOnError: true },
+  sapReadGrid: { type: 'sapReadGrid', id: 'wnd[0]/usr/cntlGRID1/shellcont/shell', into: 'rows' },
+  sapCall: { type: 'sapCall', id: 'wnd[0]/usr/cntlGRID1/shellcont/shell', method: 'doubleClickCurrentCell', args: [] },
 };
 
 /** Child step lists of container steps, in display order. */
@@ -212,8 +222,14 @@ function summary(s: Step): string {
     case 'writeTable': return `${s.from} → ${s.file}`;
     case 'appendRow': return String(s.file ?? '');
     case 'findImage': return `${s.image}${s.click ? ' (click)' : ''}`;
+    case 'sapConnect': return `${s.connection ?? 'open connection'}${s.user ? ` as ${s.user}` : ''}`;
+    case 'sapTransaction': return String(s.code ?? '');
+    case 'sapSet': return `${s.property && s.property !== 'text' ? `${s.property} ` : ''}"${s.value}" → ${s.id}`;
+    case 'sapSendKey': return `${s.keys ?? 'Enter'}`;
+    case 'sapGetText': case 'sapReadGrid': return `${s.id} → ${s.into}`;
+    case 'sapCall': return `${s.method} on ${s.id}`;
     default:
-      return s.css ? String(s.css) : s.url ? String(s.url) : '';
+      return s.css ? String(s.css) : s.url ? String(s.url) : s.id ? String(s.id) : '';
   }
 }
 

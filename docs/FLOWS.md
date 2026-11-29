@@ -71,6 +71,9 @@ that is still loading.
 In run results, a failure that a `try` or `retry` handled has the status `failedHandled`, not `failed`.
 `continueOnError: true` on a single step still works: the step's failure is logged and the flow goes on.
 
+**SAP GUI steps:** `sapConnect`, `sapTransaction`, `sapSet`, `sapPress`, `sapSendKey`, `sapGetText`, `sapWait`,
+`sapStatus`, `sapReadGrid`, `sapCall`. See [SAP.md](SAP.md).
+
 **Data steps** (no Office needed):
 
 | Step | Fields | What it does |
