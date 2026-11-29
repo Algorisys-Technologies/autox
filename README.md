@@ -52,7 +52,7 @@ native/gdihook           C++ hook DLL, x86 + x64 (MinHook): ExtTextOut/TextOut/D
 native/inject            per-arch injector (CreateRemoteThread + LoadLibraryW)
 fixtures/                test apps: Win32 (x86/x64) with windowless painted controls, WinForms
 samples/                 sample flows
-scripts/                 bootstrap-ubuntu.sh, build.sh
+scripts/                 bootstrap-ubuntu.sh, build.sh, services.sh/.ps1, package.sh, release.sh
 vm/                      create-vm.sh, deploy.sh, run.sh; guest/ holds the PowerShell scripts that run inside Windows
 ```
 
@@ -66,9 +66,36 @@ self-contained (no .NET install needed):
 - `autox-orchestrator-<version>-<platform>`: the central server for Linux, macOS or Windows (x64 and arm64).
 - `autox-vbinfo-<version>-<platform>`: the VB6 program analyser, one file.
 
-To publish a release, push a tag: `git tag v0.1.0 && git push origin v0.1.0` (`.github/workflows/release.yml`).
-A tag with a hyphen (`v0.2.0-rc.1`) makes a prerelease. Running the workflow by hand with "publish" off builds
-the packages without releasing them.
+Binaries are not code-signed yet: Windows SmartScreen and antivirus may warn about them (the GDI hook injects a
+DLL into the target app), and on macOS run `xattr -d com.apple.quarantine <file>` after extracting.
+
+## Releasing
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`) from a version tag. Use the script:
+
+```bash
+scripts/release.sh 0.1.0 --dry-run    # build every package on GitHub without publishing (artifacts on the run page)
+scripts/release.sh 0.1.0              # check, run the tests, confirm, then tag v0.1.0 and push the tag
+scripts/release.sh 0.2.0-rc.1         # a version with a hyphen is published as a prerelease
+scripts/release.sh 0.1.0 --local      # build the packages on this machine into dist/ instead (no tag, no upload)
+```
+
+Before tagging, the script checks that the working tree is clean, that you are on `main` in sync with
+`origin/main`, and that the tag is new. Pushing the tag starts the workflow, which:
+
+1. runs the tests (core, orchestrator, native text map);
+2. builds the Windows robot on Linux: `rpa.exe` for win-x64, the hook DLLs and injectors for x86 and x64 with
+   mingw-w64, and the Studio UI;
+3. builds the orchestrator and `rpa-vbinfo` for linux-x64, linux-arm64, win-x64 (on Linux) and osx-x64,
+   osx-arm64 (on macOS, where the .NET SDK signs the executables);
+4. starts the orchestrator and runs `rpa-vbinfo` from the packages on Linux x64 and Apple Silicon;
+5. creates the GitHub release with the packages, `SHA256SUMS.txt` and notes generated from the commits.
+
+The packaging commands are in `scripts/package.sh` (`scripts/package.sh <version> robot` or
+`scripts/package.sh <version> portable <rid>...`), shared by the workflow and `--local`. Local builds need
+mingw-w64, cmake, node and zip (`scripts/bootstrap-ubuntu.sh`); macOS packages can only be built on a Mac.
+To redo a release, delete the GitHub release and the tag (`git push origin :refs/tags/v0.1.0`), then run the
+script again.
 
 ## Quick start
 

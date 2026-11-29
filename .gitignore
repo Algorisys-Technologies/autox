@@ -11,3 +11,4 @@ TestResults/
 .toolchain/
 .playwright-mcp/
 studio/dist/
+dist/
