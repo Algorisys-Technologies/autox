@@ -26,7 +26,8 @@ has not run on Windows yet. See
 [Windows verification status](docs/PLAN.md#windows-verification-status-2026-11-28).
 
 See [docs/PLAN.md](docs/PLAN.md) for the architecture, stack and phases, [docs/FLOWS.md](docs/FLOWS.md) for writing flows,
-and [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for running robots from a central server.
+and [docs/ORCHESTRATOR.md](docs/ORCHESTRATOR.md) for running robots from a central server. [docs/DECISIONS.md](docs/DECISIONS.md) records design decisions, and
+[docs/OPENRPA.md](docs/OPENRPA.md) compares autox with OpenRPA.
 
 ## Layout
 
